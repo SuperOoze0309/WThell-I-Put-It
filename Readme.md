@@ -2,10 +2,13 @@
 # 我TM放哪去了
 
 A local-first object memory system for finding misplaced everyday items.  
-一个本地优先的物品记忆系统，用来帮人找回那些“刚刚还在这儿”的日常物品。
+一个本地优先的物品记忆系统，用来帮人找回那些"刚刚还在这儿"的日常物品。
 
-> What if there was a not-so-smart but extremely reliable friend who simply remembered where things were?
-> 如果有个不一定聪明、但记性特别好的朋友，能牢牢记住东西放哪了，会不会就够了？
+**Super Ooze Lab records where your stuff was, so you can ask where it went.**  
+**一个帮你记住东西放哪了的本地记忆层。**
+
+> What if the answer wasn't a smarter AI, just a better memory?  
+> 如果答案不是一个更聪明的 AI，而只是一个更好的记忆呢？
 
 ## Concept / 核心想法
 
@@ -50,6 +53,17 @@ The goal is simple:
 
 **你问系统某个东西在哪，系统能告诉你它最后在哪看到了这玩意**
 
+## Tiny Example / 一个小例子
+
+```
+> "where's my Apple Pencil?"
+
+  Apple Pencil was probably last seen on the sofa.
+  (confidence: 0.78 — near the black backpack)
+```
+
+No camera, no model, no server. Just a tiny object memory with timestamps and confidence scores.
+
 ## Local-First / 本地优先
 
 This project is designed to run locally first because home camera data is private.
@@ -69,6 +83,18 @@ Core principles:
 - 默认本地存储
 - 用户拥有自己的物品历史
 - 即使用小模型，甚至不用大语言模型，也应该能工作
+
+## Quick Start
+
+```bash
+git clone https://github.com/your-username/super_ooze_lab.git
+cd super_ooze_lab
+python src/demo.py
+```
+
+That's it. The demo runs on plain Python — no dependencies, no `pip install`, no virtual environment needed.
+
+You can also peek at `examples/sample_memory.json` to see what stored observations look like.
 
 ## MVP Direction / MVP 方向
 
@@ -94,15 +120,20 @@ Possible MVP:
 - 物品出现时间线
 - 简单文本搜索
 
-## Project Status / 项目状态
+## Roadmap / 路线
 
-Early concept and prototype planning.
+See [docs/roadmap.md](docs/roadmap.md) for the full plan. The short summary:
 
-目前处于早期概念与原型规划阶段。
+- **Phase 0** (now): Concept, README, demo script, example data.
+- **Phase 1**: Local prototype with real image input.
+- **Phase 2**: Simple local web UI and object timeline.
+- **Phase 3**: Multi-camera support, better tracking, manual correction.
+- **Phase 4**: Open source polish, installation guide, public release.
 
-The current focus is to define the product logic, data structure, and minimum viable prototype before building the full system.
+## Further Reading
 
-当前重点是在正式实现前，先明确产品逻辑、数据结构和最小可行原型。
+- [docs/confidence.md](docs/confidence.md) — what the confidence score means (and what it definitely doesn't)
+- [docs/privacy.md](docs/privacy.md) — local-first privacy design
 
 ## License / 许可证
 

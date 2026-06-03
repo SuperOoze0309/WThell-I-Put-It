@@ -1,0 +1,8 @@
+.workbuddy/
+__pycache__/
+*.pyc
+.env
+.env.*
+.DS_Store
+.vscode/
+.idea/
