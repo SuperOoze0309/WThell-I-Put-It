@@ -1,0 +1,26 @@
+[
+  {
+    "object": "Apple Pencil",
+    "location": "desk, under the notebook",
+    "timestamp": "2026-06-03 16:30:00",
+    "confidence": 0.86,
+    "source": "manual_demo",
+    "note": "partially covered by paper"
+  },
+  {
+    "object": "keys",
+    "location": "entry table",
+    "timestamp": "2026-06-03 16:32:00",
+    "confidence": 0.91,
+    "source": "manual_demo",
+    "note": "next to the cat treats"
+  },
+  {
+    "object": "Apple Pencil",
+    "location": "sofa",
+    "timestamp": "2026-06-03 16:40:00",
+    "confidence": 0.78,
+    "source": "manual_demo",
+    "note": "near the black backpack"
+  }
+]
