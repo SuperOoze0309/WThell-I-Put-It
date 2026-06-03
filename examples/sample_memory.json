@@ -3,30 +3,40 @@
     "object": "Apple Pencil",
     "location": "desk, under the notebook",
     "timestamp": "2026-06-03 16:30:00",
-    "confidence": 0.86
+    "confidence": 0.86,
+    "source": "manual_cli",
+    "note": "partially covered by paper"
   },
   {
     "object": "keys",
     "location": "entry table",
     "timestamp": "2026-06-03 16:32:00",
-    "confidence": 0.91
+    "confidence": 0.91,
+    "source": "manual_cli",
+    "note": "next to the cat treats"
   },
   {
     "object": "water bottle",
     "location": "kitchen counter",
     "timestamp": "2026-06-03 16:35:00",
-    "confidence": 0.94
+    "confidence": 0.94,
+    "source": "manual_cli",
+    "note": "next to the coffee machine"
   },
   {
     "object": "Apple Pencil",
     "location": "sofa",
     "timestamp": "2026-06-03 16:40:00",
-    "confidence": 0.78
+    "confidence": 0.78,
+    "source": "manual_cli",
+    "note": "near the black backpack"
   },
   {
     "object": "keys",
     "location": "bathroom shelf",
     "timestamp": "2026-06-03 16:42:00",
-    "confidence": 0.52
+    "confidence": 0.52,
+    "source": "manual_cli",
+    "note": "might have been moved by the cat"
   }
 ]

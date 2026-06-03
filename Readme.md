@@ -55,14 +55,23 @@ The goal is simple:
 
 ## Tiny Example / 一个小例子
 
-```
-> "where's my Apple Pencil?"
+```bash
+# Record where you left something
+python src/demo.py add "Apple Pencil" "sofa" 0.78 "near the black backpack"
 
-  Apple Pencil was probably last seen on the sofa.
-  (confidence: 0.78 — near the black backpack)
+# Ask where it is
+python src/demo.py find "apple pencil"
 ```
 
-No camera, no model, no server. Just a tiny object memory with timestamps and confidence scores.
+Output:
+
+```
+  Apple Pencil was probably last seen @ sofa.
+  (recorded 2026-06-03 16:40:00, confidence: 0.78)
+  note: near the black backpack
+```
+
+No camera, no model, no server. Just a tiny object memory in a JSON file.
 
 ## Local-First / 本地优先
 
@@ -89,12 +98,18 @@ Core principles:
 ```bash
 git clone https://github.com/your-username/super_ooze_lab.git
 cd super_ooze_lab
-python src/demo.py
+
+# Record where you put something
+python src/demo.py add "keys" "entry table" 0.91 "next to the cat treats"
+
+# Ask where you left it
+python src/demo.py find "keys"
+
+# See everything you've recorded
+python src/demo.py list
 ```
 
-That's it. The demo runs on plain Python — no dependencies, no `pip install`, no virtual environment needed.
-
-You can also peek at `examples/sample_memory.json` to see what stored observations look like.
+That's it. Plain Python, zero dependencies. Data lives in `examples/sample_memory.json`.
 
 ## MVP Direction / MVP 方向
 
