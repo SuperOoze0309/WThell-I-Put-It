@@ -6,34 +6,49 @@ function confClass(confidence) {
   return "conf-low";
 }
 
+const STATUS_LABELS = {
+  observed: "observed",
+  uncertain: "uncertain",
+  missing: "missing",
+};
+
 export default function ObservationCard({ observation, showLink = true }) {
   if (!observation) return null;
 
   const {
     id,
-    object,
-    location,
+    object_name,
+    object_type,
+    location_hint,
     timestamp,
     confidence,
-    source,
-    note,
-    snapshot_path,
+    camera_id,
+    status,
+    notes,
   } = observation;
+
+  const statusLabel = STATUS_LABELS[status] || status;
 
   return (
     <div className="card">
       <div className="card-object">
-        {showLink ? <Link to={`/observation/${id}`}>{object}</Link> : object}
+        {showLink ? <Link to={`/observation/${id}`}>{object_name}</Link> : object_name}
+        <span style={{ fontSize: "0.75rem", color: "var(--muted)", marginLeft: "0.5rem" }}>
+          {object_type}
+        </span>
       </div>
-      <div className="card-location">@ {location}</div>
+      <div className="card-location">@ {location_hint}</div>
       <div className="card-meta">
         <span className={`conf-badge ${confClass(confidence)}`}>
           {(confidence * 100).toFixed(0)}%
         </span>
-        <span>{source}</span>
+        <span>{camera_id}</span>
         <span>{timestamp}</span>
+        {status !== "observed" && (
+          <span style={{ color: "var(--orange)" }}>{statusLabel}</span>
+        )}
       </div>
-      {note && <div className="card-note">"{note}"</div>}
+      {notes && <div className="card-note">"{notes}"</div>}
     </div>
   );
 }

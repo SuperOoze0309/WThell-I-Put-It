@@ -56,22 +56,26 @@ The goal is simple:
 ## Tiny Example / 一个小例子
 
 ```bash
+# Import 10 pre-built demo observations into SQLite
+python src/demo.py import
+
 # Record where you left something
 python src/demo.py add "Apple Pencil" "sofa" 0.78 "near the black backpack"
 
-# Ask where it is
+# Ask where it is (case-insensitive)
 python src/demo.py find "apple pencil"
 ```
 
 Output:
 
 ```
-  Apple Pencil was probably last seen @ sofa.
-  (recorded 2026-06-03 16:40:00, confidence: 0.78)
-  note: near the black backpack
+  Apple Pencil was probably last seen @ kitchen island.
+  (recorded 2026-06-12 17:20:00, confidence: 0.82)
+  notes: near the fruit bowl
+  (seen 3 times total)
 ```
 
-No camera, no model, no server. Just a tiny object memory in a JSON file.
+Each observation stores: `object_name`, `object_type`, `location_hint`, `camera_id`, `confidence`, `timestamp`, `image_path`, `bbox`, `status`, `notes`. See `examples/sample_memory.json` for the full 10-record demo set.
 
 ## Local-First / 本地优先
 
@@ -99,6 +103,9 @@ Core principles:
 git clone https://github.com/your-username/super_ooze_lab.git
 cd super_ooze_lab
 
+# Import demo data into SQLite
+python src/demo.py import
+
 # Record where you put something
 python src/demo.py add "keys" "entry table" 0.91 "next to the cat treats"
 
@@ -109,7 +116,7 @@ python src/demo.py find "keys"
 python src/demo.py list
 ```
 
-That's it. Plain Python, zero dependencies. Data lives in `examples/sample_memory.json`.
+That's it. Plain Python, zero dependencies for the CLI. Demo data lives in `examples/sample_memory.json` (10 observations, standardized schema).
 
 ### Web GUI
 
@@ -124,15 +131,19 @@ pip install -r requirements.txt
 cd ../frontend
 npm install
 
-# 3. Start the backend (terminal 1)
-cd ../backend
+# 3. Import demo data into SQLite
+cd ..
+python src/demo.py import
+
+# 4. Start the backend (terminal 1)
+cd backend
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
-# 4. Start the frontend (terminal 2)
+# 5. Start the frontend (terminal 2)
 cd ../frontend
 npm run dev
 
-# 5. Open http://localhost:5173 in your browser
+# 6. Open http://localhost:5173 in your browser
 ```
 
 The GUI includes:

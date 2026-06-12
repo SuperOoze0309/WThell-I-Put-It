@@ -1,42 +1,122 @@
 [
   {
-    "object": "Apple Pencil",
-    "location": "desk, under the notebook",
-    "timestamp": "2026-06-03 16:30:00",
+    "object_name": "Apple Pencil",
+    "object_type": "stationery",
+    "location_hint": "desk, under the notebook",
+    "camera_id": "cam_desk_01",
     "confidence": 0.86,
-    "source": "manual_cli",
-    "note": "partially covered by paper"
+    "timestamp": "2026-06-12 08:15:00",
+    "image_path": "",
+    "bbox": { "x": 0.22, "y": 0.48, "w": 0.08, "h": 0.04 },
+    "status": "observed",
+    "notes": "partially covered by paper"
   },
   {
-    "object": "keys",
-    "location": "entry table",
-    "timestamp": "2026-06-03 16:32:00",
+    "object_name": "keys",
+    "object_type": "accessory",
+    "location_hint": "entry table",
+    "camera_id": "cam_entry_01",
     "confidence": 0.91,
-    "source": "manual_cli",
-    "note": "next to the cat treats"
+    "timestamp": "2026-06-12 08:20:00",
+    "image_path": "",
+    "bbox": { "x": 0.35, "y": 0.55, "w": 0.12, "h": 0.06 },
+    "status": "observed",
+    "notes": "next to the cat treats"
   },
   {
-    "object": "water bottle",
-    "location": "kitchen counter",
-    "timestamp": "2026-06-03 16:35:00",
+    "object_name": "water bottle",
+    "object_type": "container",
+    "location_hint": "kitchen counter",
+    "camera_id": "cam_kitchen_01",
     "confidence": 0.94,
-    "source": "manual_cli",
-    "note": "next to the coffee machine"
+    "timestamp": "2026-06-12 09:30:00",
+    "image_path": "",
+    "bbox": { "x": 0.60, "y": 0.40, "w": 0.10, "h": 0.20 },
+    "status": "observed",
+    "notes": "next to the coffee machine"
   },
   {
-    "object": "Apple Pencil",
-    "location": "sofa",
-    "timestamp": "2026-06-03 16:40:00",
+    "object_name": "Apple Pencil",
+    "object_type": "stationery",
+    "location_hint": "sofa, left cushion",
+    "camera_id": "cam_living_01",
     "confidence": 0.78,
-    "source": "manual_cli",
-    "note": "near the black backpack"
+    "timestamp": "2026-06-12 13:10:00",
+    "image_path": "",
+    "bbox": { "x": 0.15, "y": 0.60, "w": 0.06, "h": 0.03 },
+    "status": "observed",
+    "notes": "near the black backpack"
   },
   {
-    "object": "keys",
-    "location": "bathroom shelf",
-    "timestamp": "2026-06-03 16:42:00",
+    "object_name": "keys",
+    "object_type": "accessory",
+    "location_hint": "bathroom shelf",
+    "camera_id": "cam_bathroom_01",
     "confidence": 0.52,
-    "source": "manual_cli",
-    "note": "might have been moved by the cat"
+    "timestamp": "2026-06-12 14:45:00",
+    "image_path": "",
+    "bbox": null,
+    "status": "uncertain",
+    "notes": "may have been moved by the cat"
+  },
+  {
+    "object_name": "notebook",
+    "object_type": "stationery",
+    "location_hint": "coffee table",
+    "camera_id": "cam_living_01",
+    "confidence": 0.88,
+    "timestamp": "2026-06-12 15:00:00",
+    "image_path": "",
+    "bbox": { "x": 0.30, "y": 0.35, "w": 0.25, "h": 0.30 },
+    "status": "observed",
+    "notes": "open to page 42"
+  },
+  {
+    "object_name": "Apple Pencil",
+    "object_type": "stationery",
+    "location_hint": "kitchen island",
+    "camera_id": "cam_kitchen_01",
+    "confidence": 0.82,
+    "timestamp": "2026-06-12 17:20:00",
+    "image_path": "",
+    "bbox": { "x": 0.45, "y": 0.50, "w": 0.07, "h": 0.03 },
+    "status": "observed",
+    "notes": "near the fruit bowl"
+  },
+  {
+    "object_name": "earbuds",
+    "object_type": "electronics",
+    "location_hint": "nightstand",
+    "camera_id": "cam_bedroom_01",
+    "confidence": 0.73,
+    "timestamp": "2026-06-12 19:30:00",
+    "image_path": "",
+    "bbox": { "x": 0.55, "y": 0.70, "w": 0.06, "h": 0.04 },
+    "status": "observed",
+    "notes": "charging case closed"
+  },
+  {
+    "object_name": "water bottle",
+    "object_type": "container",
+    "location_hint": "bedroom desk",
+    "camera_id": "cam_bedroom_01",
+    "confidence": 0.89,
+    "timestamp": "2026-06-12 21:00:00",
+    "image_path": "",
+    "bbox": { "x": 0.25, "y": 0.45, "w": 0.09, "h": 0.18 },
+    "status": "observed",
+    "notes": "half full"
+  },
+  {
+    "object_name": "headphones",
+    "object_type": "electronics",
+    "location_hint": "bookshelf, second shelf",
+    "camera_id": "cam_living_01",
+    "confidence": 0.96,
+    "timestamp": "2026-06-12 22:15:00",
+    "image_path": "",
+    "bbox": { "x": 0.40, "y": 0.20, "w": 0.18, "h": 0.15 },
+    "status": "observed",
+    "notes": "folded, between two books"
   }
 ]

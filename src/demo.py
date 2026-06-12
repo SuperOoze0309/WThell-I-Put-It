@@ -5,10 +5,11 @@ Commands:
   add      Record where you saw an object
   find     Find an object's last known location
   history  Show all sightings of an object
-  list     Show observations (optionally filtered by object)
+  list     Show observations (optionally filtered by object name)
   recent   Show the most recent N observations
   stats    Show memory statistics
   help     Show detailed help for a command
+  import   Import demo data from JSON into SQLite
 """
 
 import json
@@ -20,6 +21,14 @@ from datetime import datetime
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEMORY_FILE = os.path.join(PROJECT_ROOT, "examples", "sample_memory.json")
+
+# Try to import backend database for SQLite-backed commands
+try:
+    sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
+    import database as db
+    _HAS_BACKEND = True
+except ImportError:
+    _HAS_BACKEND = False
 
 # --- file I/O --------------------------------------------------------------
 
@@ -52,14 +61,14 @@ def confidence_phrase(conf):
 
 def fmt_record(r):
     """Format a single record as one line."""
-    obj = r.get("object", "?")
-    loc = r.get("location", "?")
-    ts  = r.get("timestamp", "?")
-    c   = r.get("confidence", "?")
-    note = r.get("note", "")
+    obj  = r.get("object_name", "?")
+    loc  = r.get("location_hint", "?")
+    ts   = r.get("timestamp", "?")
+    c    = r.get("confidence", "?")
+    notes = r.get("notes", "")
     line = f"  [{ts}]  {obj} @ {loc}  (confidence: {c})"
-    if note:
-        line += f"  -- {note}"
+    if notes:
+        line += f"  -- {notes}"
     return line
 
 
@@ -72,15 +81,15 @@ def require_nonempty(value, label):
 
 def cmd_add(args):
     if len(args) < 3:
-        print('Usage: python src/demo.py add "<object>" "<location>" <confidence> "<note>"')
+        print('Usage: python src/demo.py add "<object_name>" "<location_hint>" <confidence> "<notes>"')
         sys.exit(1)
 
     obj_name = args[0].strip()
     location = args[1].strip()
-    note     = args[3].strip() if len(args) > 3 else ""
+    notes    = args[3].strip() if len(args) > 3 else ""
 
     require_nonempty(obj_name, "object name")
-    require_nonempty(location, "location")
+    require_nonempty(location, "location hint")
 
     try:
         confidence = float(args[2])
@@ -91,31 +100,44 @@ def cmd_add(args):
         sys.exit(1)
 
     record = {
-        "object":     obj_name,
-        "location":   location,
-        "timestamp":  datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "confidence": confidence,
-        "source":     "manual_cli",
-        "note":       note,
+        "object_name":  obj_name,
+        "object_type":  "unknown",
+        "location_hint": location,
+        "camera_id":    "manual_cli",
+        "confidence":   confidence,
+        "timestamp":    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "image_path":   "",
+        "bbox":         None,
+        "status":       "observed",
+        "notes":        notes,
     }
 
+    # write to JSON file
     records = load_memory()
     records.append(record)
     save_memory(records)
 
+    # also write to SQLite if available
+    if _HAS_BACKEND:
+        try:
+            db.init_db(migrate_json=False)
+            db.add_observation(record)
+        except Exception:
+            pass  # backend not running or not set up
+
     print(f"  [ok]  {obj_name} @ {location}  (confidence: {confidence})")
-    if note:
-        print(f"        note: {note}")
+    if notes:
+        print(f"        notes: {notes}")
 
 
 def cmd_find(args):
     if len(args) < 1:
-        print('Usage: python src/demo.py find "<object>"')
+        print('Usage: python src/demo.py find "<object_name>"')
         sys.exit(1)
 
     query   = args[0].lower()
     records = load_memory()
-    matches = [r for r in records if r.get("object", "").lower() == query]
+    matches = [r for r in records if r.get("object_name", "").lower() == query]
 
     if not matches:
         print(f"  I don't remember seeing {args[0]} anywhere. :(")
@@ -124,32 +146,30 @@ def cmd_find(args):
     latest = matches[-1]
     conf   = latest["confidence"]
 
-    print(f"  {latest['object']} {confidence_phrase(conf)} @ {latest['location']}.")
+    print(f"  {latest['object_name']} {confidence_phrase(conf)} @ {latest['location_hint']}.")
     print(f"  (recorded {latest['timestamp']}, confidence: {conf})")
-    if latest.get("note"):
-        print(f"  note: {latest['note']}")
+    if latest.get("notes"):
+        print(f"  notes: {latest['notes']}")
 
-    # show total sighting count
     count = len(matches)
     if count > 1:
-        times = "time" if count == 1 else "times"
-        print(f"  (seen {count} {times} total)")
+        print(f"  (seen {count} times total)")
 
 
 def cmd_history(args):
     if len(args) < 1:
-        print('Usage: python src/demo.py history "<object>"')
+        print('Usage: python src/demo.py history "<object_name>"')
         sys.exit(1)
 
     query   = args[0].lower()
     records = load_memory()
-    matches = [r for r in records if r.get("object", "").lower() == query]
+    matches = [r for r in records if r.get("object_name", "").lower() == query]
 
     if not matches:
         print(f"  No records for {args[0]}.")
         return
 
-    print(f"  History for {matches[0]['object']} ({len(matches)} sightings):")
+    print(f"  History for {matches[0]['object_name']} ({len(matches)} sightings):")
     print("")
     for r in matches:
         print(fmt_record(r))
@@ -158,10 +178,9 @@ def cmd_history(args):
 def cmd_list(args):
     records = load_memory()
 
-    # optional filter
     if args:
         query   = args[0].lower()
-        records = [r for r in records if r.get("object", "").lower() == query]
+        records = [r for r in records if r.get("object_name", "").lower() == query]
         if not records:
             print(f"  No observations for {args[0]}.")
             return
@@ -208,13 +227,13 @@ def cmd_stats(_args):
     total   = len(records)
     objects = {}
     for r in records:
-        obj = r.get("object", "?")
+        obj = r.get("object_name", "?")
         objects[obj] = objects.get(obj, 0) + 1
 
     unique     = len(objects)
     most_seen  = max(objects, key=objects.get)
     most_count = objects[most_seen]
-    latest_obj = records[-1].get("object", "?")
+    latest_obj = records[-1].get("object_name", "?")
 
     print(f"  Total observations : {total}")
     print(f"  Unique objects      : {unique}")
@@ -226,27 +245,45 @@ def cmd_stats(_args):
         print(f"    {obj:20s}  {objects[obj]}x")
 
 
+def cmd_import(_args):
+    """Import demo data from examples/sample_memory.json into SQLite database."""
+    if not _HAS_BACKEND:
+        print("  Error: backend/database.py not found. Is the backend installed?")
+        print("  Run:  cd backend && pip install -r requirements.txt")
+        sys.exit(1)
+
+    try:
+        db.init_db(migrate_json=True)
+        stats = db.get_stats()
+        print(f"  Import complete.")
+        print(f"  Total observations: {stats['total']}")
+        print(f"  Unique objects: {stats['unique_objects']}")
+    except Exception as e:
+        print(f"  Import failed: {e}")
+        sys.exit(1)
+
+
 def cmd_help(args):
     if args:
         command = args[0].lower()
         help_map = {
             "add": (
-                'python src/demo.py add "<object>" "<location>" <confidence> "<note>"',
+                'python src/demo.py add "<object_name>" "<location_hint>" <confidence> "<notes>"',
                 'Record a new observation.',
                 '  python src/demo.py add "keys" "entry table" 0.91 "next to the cat treats"',
             ),
             "find": (
-                'python src/demo.py find "<object>"',
+                'python src/demo.py find "<object_name>"',
                 "Find an object's most recent location (case-insensitive).",
                 '  python src/demo.py find "apple pencil"',
             ),
             "history": (
-                'python src/demo.py history "<object>"',
+                'python src/demo.py history "<object_name>"',
                 "Show every observation for a specific object.",
                 '  python src/demo.py history "keys"',
             ),
             "list": (
-                'python src/demo.py list [object]',
+                'python src/demo.py list [object_name]',
                 "List observations. Optionally filter by object name.",
                 '  python src/demo.py list\n  python src/demo.py list "Apple Pencil"',
             ),
@@ -259,6 +296,11 @@ def cmd_help(args):
                 'python src/demo.py stats',
                 "Show memory statistics: totals, unique objects, frequency.",
                 '  python src/demo.py stats',
+            ),
+            "import": (
+                'python src/demo.py import',
+                "Import demo data from examples/sample_memory.json into SQLite database.",
+                '  python src/demo.py import',
             ),
         }
         if command in help_map:
@@ -273,13 +315,14 @@ def cmd_help(args):
         print("Super Ooze Lab :: object memory CLI")
         print("")
         print("Commands:")
-        print('  add      Record where you saw an object')
-        print('  find     Find an object\'s last known location')
-        print('  history  Show all sightings of an object')
-        print('  list     Show observations (optionally filtered)')
-        print('  recent   Show the most recent N observations')
-        print('  stats    Show memory statistics')
-        print('  help     Show detailed help for a command')
+        print("  add      Record where you saw an object")
+        print("  find     Find an object's last known location")
+        print("  history  Show all sightings of an object")
+        print("  list     Show observations (optionally filtered)")
+        print("  recent   Show the most recent N observations")
+        print("  stats    Show memory statistics")
+        print("  import   Import demo data into SQLite database")
+        print("  help     Show detailed help for a command")
         print("")
         print('Run  python src/demo.py help <command>  for details.')
 
@@ -292,6 +335,7 @@ COMMANDS = {
     "list":    cmd_list,
     "recent":  cmd_recent,
     "stats":   cmd_stats,
+    "import":  cmd_import,
     "help":    cmd_help,
 }
 

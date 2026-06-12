@@ -1,35 +1,40 @@
-"""Pydantic models for the object memory API."""
+"""Pydantic models for the object memory API — standardized schema."""
 
 from pydantic import BaseModel
 from typing import Optional
 
 
+class Bbox(BaseModel):
+    x: float
+    y: float
+    w: float
+    h: float
+
+
 class Observation(BaseModel):
     id: Optional[int] = None
-    object: str
-    location: str
-    timestamp: str
-    confidence: float
-    source: str = "manual_cli"
-    note: str = ""
-    snapshot_path: str = ""
-    bbox_x: Optional[float] = None
-    bbox_y: Optional[float] = None
-    bbox_w: Optional[float] = None
-    bbox_h: Optional[float] = None
+    object_name: str
+    object_type: str = "unknown"
+    location_hint: str = ""
+    camera_id: str = "manual_cli"
+    confidence: float = 0.5
+    timestamp: Optional[str] = None
+    image_path: str = ""
+    bbox: Optional[Bbox] = None
+    status: str = "observed"
+    notes: str = ""
 
 
 class ObservationCreate(BaseModel):
-    object: str
-    location: str
-    confidence: float
-    source: str = "manual_cli"
-    note: str = ""
-    snapshot_path: str = ""
-    bbox_x: Optional[float] = None
-    bbox_y: Optional[float] = None
-    bbox_w: Optional[float] = None
-    bbox_h: Optional[float] = None
+    object_name: str
+    object_type: str = "unknown"
+    location_hint: str = ""
+    camera_id: str = "manual_cli"
+    confidence: float = 0.5
+    image_path: str = ""
+    bbox: Optional[Bbox] = None
+    status: str = "observed"
+    notes: str = ""
 
 
 class SettingsUpdate(BaseModel):

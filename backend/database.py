@@ -7,7 +7,7 @@ from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory.db")
 
-# Path to the old JSON memory file for one-time migration
+# Path to JSON demo data for import
 _JSON_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "examples", "sample_memory.json",
@@ -21,23 +21,45 @@ def get_connection():
     return conn
 
 
-def init_db():
-    """Create tables and migrate legacy JSON data if needed."""
+def _row_to_obs(row):
+    """Convert a sqlite3.Row to a dict with nested bbox."""
+    d = dict(row)
+    # assemble bbox from flat columns
+    if d.get("bbox_x") is not None:
+        d["bbox"] = {
+            "x": d.pop("bbox_x"),
+            "y": d.pop("bbox_y"),
+            "w": d.pop("bbox_w"),
+            "h": d.pop("bbox_h"),
+        }
+    else:
+        d["bbox"] = None
+        for k in ("bbox_x", "bbox_y", "bbox_w", "bbox_h"):
+            d.pop(k, None)
+    return d
+
+
+# ---- schema ----
+
+def init_db(migrate_json=True):
+    """Create tables and optionally import demo data."""
     conn = get_connection()
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS observations (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
-            object        TEXT    NOT NULL,
-            location      TEXT    NOT NULL,
-            timestamp     TEXT    NOT NULL,
+            object_name   TEXT    NOT NULL,
+            object_type   TEXT    DEFAULT 'unknown',
+            location_hint TEXT    DEFAULT '',
+            camera_id     TEXT    DEFAULT 'manual_cli',
             confidence    REAL    NOT NULL,
-            source        TEXT    DEFAULT 'manual_cli',
-            note          TEXT    DEFAULT '',
-            snapshot_path TEXT    DEFAULT '',
+            timestamp     TEXT    NOT NULL,
+            image_path    TEXT    DEFAULT '',
             bbox_x        REAL,
             bbox_y        REAL,
             bbox_w        REAL,
-            bbox_h        REAL
+            bbox_h        REAL,
+            status        TEXT    DEFAULT 'observed',
+            notes         TEXT    DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS settings (
@@ -58,31 +80,41 @@ def init_db():
             ],
         )
 
-    # migrate from legacy JSON file if DB is empty and JSON exists
-    if not conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]:
+    # import JSON demo data if DB is empty and JSON exists
+    if migrate_json and not conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]:
         if os.path.exists(_JSON_PATH):
-            _migrate_json(conn, _JSON_PATH)
+            _import_json(conn, _JSON_PATH)
 
     conn.commit()
     conn.close()
 
 
-def _migrate_json(conn, json_path):
-    """Import records from the old JSON file into SQLite."""
+def _import_json(conn, json_path):
+    """Import records from a JSON file into SQLite."""
     with open(json_path, "r", encoding="utf-8") as f:
         records = json.load(f)
 
     for r in records:
+        bbox = r.get("bbox")
         conn.execute(
-            """INSERT INTO observations (object, location, timestamp, confidence, source, note)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO observations
+               (object_name, object_type, location_hint, camera_id, confidence,
+                timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
-                r.get("object", ""),
-                r.get("location", ""),
-                r.get("timestamp", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                r.get("object_name", ""),
+                r.get("object_type", "unknown"),
+                r.get("location_hint", ""),
+                r.get("camera_id", "manual_cli"),
                 r.get("confidence", 0.5),
-                r.get("source", "manual_cli"),
-                r.get("note", ""),
+                r.get("timestamp", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+                r.get("image_path", ""),
+                bbox["x"] if bbox else None,
+                bbox["y"] if bbox else None,
+                bbox["w"] if bbox else None,
+                bbox["h"] if bbox else None,
+                r.get("status", "observed"),
+                r.get("notes", ""),
             ),
         )
 
@@ -96,19 +128,19 @@ def get_observations(limit=20, offset=0):
         (limit, offset),
     ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    return [_row_to_obs(r) for r in rows]
 
 
 def search_observations(query, limit=50):
     conn = get_connection()
     rows = conn.execute(
         """SELECT * FROM observations
-           WHERE LOWER(object) LIKE ?
+           WHERE LOWER(object_name) LIKE ?
            ORDER BY id DESC LIMIT ?""",
         (f"%{query.lower()}%", limit),
     ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    return [_row_to_obs(r) for r in rows]
 
 
 def get_observation_by_id(obs_id):
@@ -117,27 +149,31 @@ def get_observation_by_id(obs_id):
         "SELECT * FROM observations WHERE id = ?", (obs_id,)
     ).fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _row_to_obs(row) if row else None
 
 
 def add_observation(data: dict):
     conn = get_connection()
+    bbox = data.get("bbox")
     conn.execute(
-        """INSERT INTO observations (object, location, timestamp, confidence, source, note,
-                                     snapshot_path, bbox_x, bbox_y, bbox_w, bbox_h)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO observations
+           (object_name, object_type, location_hint, camera_id, confidence,
+            timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            data["object"],
-            data["location"],
+            data["object_name"],
+            data.get("object_type", "unknown"),
+            data.get("location_hint", ""),
+            data.get("camera_id", "manual_cli"),
+            data.get("confidence", 0.5),
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            data["confidence"],
-            data.get("source", "manual_cli"),
-            data.get("note", ""),
-            data.get("snapshot_path", ""),
-            data.get("bbox_x"),
-            data.get("bbox_y"),
-            data.get("bbox_w"),
-            data.get("bbox_h"),
+            data.get("image_path", ""),
+            bbox["x"] if bbox else None,
+            bbox["y"] if bbox else None,
+            bbox["w"] if bbox else None,
+            bbox["h"] if bbox else None,
+            data.get("status", "observed"),
+            data.get("notes", ""),
         ),
     )
     conn.commit()
@@ -172,14 +208,14 @@ def get_stats():
     conn = get_connection()
     total = conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
     unique = conn.execute(
-        "SELECT COUNT(DISTINCT LOWER(object)) FROM observations"
+        "SELECT COUNT(DISTINCT LOWER(object_name)) FROM observations"
     ).fetchone()[0]
     latest = conn.execute(
-        "SELECT object FROM observations ORDER BY id DESC LIMIT 1"
+        "SELECT object_name FROM observations ORDER BY id DESC LIMIT 1"
     ).fetchone()
     conn.close()
     return {
         "total": total,
         "unique_objects": unique,
-        "latest_object": latest["object"] if latest else None,
+        "latest_object": latest["object_name"] if latest else None,
     }
