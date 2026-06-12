@@ -5,18 +5,28 @@ Start:  uvicorn main:app --reload --host 0.0.0.0 --port 8000
 """
 
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 import database
 from models import ObservationCreate, SettingsUpdate
 
 # ---- app setup ----
 
-app = FastAPI(title="Super Ooze Lab API", version="0.1.0")
+SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage", "snapshots")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    database.init_db()
+    os.makedirs(SNAPSHOT_DIR, exist_ok=True)
+    yield
+
+
+app = FastAPI(title="Super Ooze Lab API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -24,14 +34,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-SNAPSHOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage", "snapshots")
-
-
-@app.on_event("startup")
-def startup():
-    database.init_db()
-    os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 
 # ---- observations ----
