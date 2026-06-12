@@ -111,6 +111,38 @@ python src/demo.py list
 
 That's it. Plain Python, zero dependencies. Data lives in `examples/sample_memory.json`.
 
+### Web GUI
+
+A local web interface for browsing, searching, and managing object observations.
+
+```bash
+# 1. Install backend deps
+cd backend
+pip install -r requirements.txt
+
+# 2. Install frontend deps
+cd ../frontend
+npm install
+
+# 3. Start the backend (terminal 1)
+cd ../backend
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+# 4. Start the frontend (terminal 2)
+cd ../frontend
+npm run dev
+
+# 5. Open http://localhost:5173 in your browser
+```
+
+The GUI includes:
+- **Dashboard** — recent observations with stats bar
+- **Search** — query objects by name
+- **Detail view** — timestamp, confidence, location, snapshot preview
+- **Settings** — camera source, confidence threshold, data retention
+
+Data is stored in a local SQLite database (`backend/memory.db`). On first run, existing records from `examples/sample_memory.json` are auto-migrated.
+
 ## MVP Direction / MVP 方向
 
 The first prototype should be small and boring on purpose.
@@ -139,11 +171,11 @@ Possible MVP:
 
 See [docs/roadmap.md](docs/roadmap.md) for the full plan. The short summary:
 
-- **Phase 0** (now): Concept, README, demo script, example data.
+- **Phase 0** (now): Concept, README, CLI demo, web GUI, example data.
 - **Phase 1**: Local prototype with real image input.
-- **Phase 2**: Simple local web UI and object timeline.
+- **Phase 2**: Object timeline, snapshot capture, polish the web UI.
 - **Phase 3**: Multi-camera support, better tracking, manual correction.
-- **Phase 4**: Open source polish, installation guide, public release.
+- **Phase 4**: Open source polish, installation guide, Tauri/Electron packaging.
 
 ## Further Reading
 
