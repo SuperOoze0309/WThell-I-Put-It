@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createObservation, uploadSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
+import ObservedTimeInput from "../components/ObservedTimeInput";
 import { observedTimeToUtc } from "../observedTime";
 
 export default function AddObservation() {
@@ -11,6 +12,7 @@ export default function AddObservation() {
   const [notes, setNotes] = useState("");
   const [confidence, setConfidence] = useState("0.5");
   const [observedAt, setObservedAt] = useState("");
+  const [observedOffset, setObservedOffset] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState(null);
@@ -24,7 +26,7 @@ export default function AddObservation() {
       return;
     }
     let observedUtc;
-    try { observedUtc = observedTimeToUtc(observedAt); }
+    try { observedUtc = observedTimeToUtc(observedAt, observedOffset); }
     catch (err) { setError(err.message); return; }
     setError("");
     setSaving(true);
@@ -37,7 +39,7 @@ export default function AddObservation() {
         try {
           await uploadSnapshot(observation.id, snapshot);
         } catch (err) {
-          navigate(`/observation/${observation.id}`, { state: { snapshotError: `Your record was saved, but the snapshot could not be saved: ${err.message} Use Edit observation to try again.` } });
+          navigate(`/observation/${observation.id}`, { state: { snapshotError: `Your record was saved, but we could not confirm the photo change: ${err.message} Reload this record and check the photo before retrying.` } });
           return;
         }
       }
@@ -70,11 +72,7 @@ export default function AddObservation() {
           <input id="confidence" type="number" min="0" max="1" step="0.01" required aria-describedby="confidence-hint" value={confidence} onChange={(e) => setConfidence(e.target.value)} />
           <span id="confidence-hint" className="field-hint">Your estimate of how confident you are in this observation.</span>
         </div>
-        <div className="form-group">
-          <label htmlFor="observed-at">When did you see it? (optional)</label>
-          <input id="observed-at" type="datetime-local" step="0.001" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} aria-describedby="observed-at-hint" />
-          <span id="observed-at-hint" className="field-hint">Uses this device's local time zone. Leave blank if you are unsure.</span>
-        </div>
+        <ObservedTimeInput id="observed-at" value={observedAt} onChange={setObservedAt} offset={observedOffset} onOffsetChange={setObservedOffset} hint="Uses this device's local time zone. Leave blank if you are unsure." />
         <SnapshotPicker file={snapshot} onChange={setSnapshot} onValidityChange={setSnapshotValid} disabled={saving} />
         {error && <div className="error-message" role="alert">{error}</div>}
         <button disabled={saving || !snapshotValid}>{saving ? "Saving..." : "Save observation"}</button>

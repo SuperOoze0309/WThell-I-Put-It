@@ -174,7 +174,7 @@ Data is stored locally in `backend/memory.db`. The CLI and web interface share i
 
 Set `WHERE_DATA_DIR` to an absolute local directory outside the repository to store `memory.db` and `storage/snapshots/` together there. Set the same value before starting the API and before running CLI commands. The default is still the `backend` directory. A new directory starts with an empty database; any existing data remains at its previous location.
 
-Camera adapters can use `POST /api/observations` with `camera_id` and `observed_at`, then attach the image with `PUT /api/observations/{id}/snapshot`. Send `observed_at` as an ISO 8601 date and time with an offset, such as `2026-12-01T15:30:00-08:00`. The API stores it in UTC. Pass `null` to clear it on an update. The timeline still uses the original save time for sorting.
+Camera adapters can use `POST /api/observations` with `camera_id` and `observed_at`, then attach the image with `PUT /api/observations/{id}/snapshot`. Send `observed_at` as an ISO 8601 calendar date and time with an offset, such as `2026-12-01T15:30:00-08:00`. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline still uses the original save time for sorting.
 
 ### Run backend tests
 

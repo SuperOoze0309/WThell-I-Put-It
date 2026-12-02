@@ -107,6 +107,38 @@ class ObservedAtTests(unittest.TestCase):
             conn.execute("INSERT INTO observations (object_name, confidence, timestamp, observed_at) VALUES (?, ?, ?, ?)", ("later recorded", .5, "2026-01-01 00:00:00", "2024-01-01T00:00:00+00:00"))
         self.assertEqual([row["object_name"] for row in database.get_observations()], ["later recorded", "earlier recorded"])
 
+    def test_explicit_iso_formats_and_precision_without_silent_truncation(self):
+        database.init_db()
+        valid = {
+            "2026-12-01T15:30:00Z": "2026-12-01T15:30:00+00:00",
+            "2026-12-01T15:30-08:00": "2026-12-01T23:30:00+00:00",
+            "2026-12-01 15:30:00-0800": "2026-12-01T23:30:00+00:00",
+            "2026-12-01t15:30:00.123456z": "2026-12-01T15:30:00.123456+00:00",
+            "2026-12-01T15:30:00,123456+08": "2026-12-01T07:30:00.123456+00:00",
+        }
+        invalid = (
+            "2026-12-01X15:30:00-08:00",
+            "2026-12-01\n15:30:00-08:00",
+            "2026-12-01T15:30:00.123456789-08:00",
+            "2026-12-01T15:30:00.0000000Z",
+            "2026-12-01T15:30:00+08:00:00",
+            "2026-12-01T15:30:00+08:99",
+            "2026-12-01T15:30:00",
+        )
+        with TestClient(main.app, base_url="http://localhost") as client:
+            created = client.post("/api/observations", json={"object_name": "precision test"}).json()
+            route = f"/api/observations/{created['id']}"
+            for value, expected in valid.items():
+                response = client.patch(route, json={"observed_at": value})
+                self.assertEqual(response.status_code, 200, value)
+                self.assertEqual(response.json()["observed_at"], expected)
+            last_value = client.get(route).json()["observed_at"]
+            for value in invalid:
+                self.assertEqual(client.patch(route, json={"observed_at": value}).status_code, 422, value)
+                self.assertEqual(client.post("/api/observations", json={"object_name": "invalid", "observed_at": value}).status_code, 422, value)
+                self.assertEqual(client.get(route).json()["observed_at"], last_value)
+            self.assertEqual(client.get("/api/stats").json()["total"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

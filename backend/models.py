@@ -1,18 +1,30 @@
 """Pydantic models for the object memory API — standardized schema."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from typing import Literal, Optional
+import re
 from datetime import datetime, timezone
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+# Extended calendar dates with a time and offset. Permit the common space
+# separator and ISO offsets with or without a colon; retain at most the six
+# fractional digits supported by datetime rather than silently truncating.
+_OBSERVED_AT_FORMAT = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ]"
+    r"[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]{1,6})?)?"
+    r"(?:[Zz]|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)\Z"
+)
 
 
 def normalize_observed_at(value):
     """Accept only an ISO 8601 string with a timezone; store a UTC string."""
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) > 64:
-        raise ValueError("Observed time must be an ISO 8601 string with a timezone")
+    if not isinstance(value, str) or not _OBSERVED_AT_FORMAT.fullmatch(value):
+        raise ValueError("Observed time must be an ISO 8601 string with a timezone and at most 6 fractional digits")
     try:
-        parsed = datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value[:-1] + "Z" if value.endswith("z") else value)
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValueError("Observed time must include a timezone")
         return parsed.astimezone(timezone.utc).isoformat()

@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot, snapshotUrl } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import RecognitionPanel from "../components/RecognitionPanel";
+import ObservedTimeInput, { timeOptions } from "../components/ObservedTimeInput";
 import { displayObservedTime, observedTimeForInput, observedTimeToUtc } from "../observedTime";
 
 function confClass(confidence) {
@@ -51,7 +52,8 @@ export default function ObservationDetail() {
 
   function startEditing() {
     const observedAt = observedTimeForInput(obs.observed_at);
-    setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence), observedAt, originalObservedAt: observedAt });
+    const offset = obs.observed_at ? new Date(obs.observed_at).getTimezoneOffset() : null;
+    setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence), observedAt, originalObservedAt: observedAt, observedOffset: offset, originalObservedOffset: offset });
     setError("");
     setSnapshot(null);
     setSnapshotValid(true);
@@ -71,8 +73,10 @@ export default function ObservationDetail() {
       object_name: draft.object_name.trim(), location_hint: draft.location_hint.trim(),
       notes: draft.notes.trim(), confidence: Number(draft.confidence),
     };
-    if (draft.observedAt !== draft.originalObservedAt) {
-      try { changes.observed_at = observedTimeToUtc(draft.observedAt); }
+    const options = timeOptions(draft.observedAt);
+    const selectedOffset = (options.find((option) => option.offset === draft.observedOffset) || options[0])?.offset;
+    if (draft.observedAt !== draft.originalObservedAt || (options.length > 1 && selectedOffset !== draft.originalObservedOffset)) {
+      try { changes.observed_at = observedTimeToUtc(draft.observedAt, selectedOffset); }
       catch (err) { setError(err.message); return; }
     }
     setSaving(true);
@@ -84,7 +88,7 @@ export default function ObservationDetail() {
         if (snapshot) updated = await uploadSnapshot(id, snapshot);
         else if (removePhoto) updated = await removeSnapshot(id);
       } catch (err) {
-        setError(`Text changes were saved, but the snapshot change failed: ${err.message} You can retry or cancel.`);
+        setError(`Text changes were saved, but we could not confirm the photo change: ${err.message} Reload this record and check the photo before retrying.`);
         return;
       }
       setObs(updated);
@@ -144,11 +148,7 @@ export default function ObservationDetail() {
                 <label htmlFor="edit-confidence">Confidence (0 to 1)</label>
                 <input id="edit-confidence" type="number" min="0" max="1" step="0.01" required value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} />
               </div>
-              <div className="form-group">
-                <label htmlFor="edit-observed-at">When did you see it? (optional)</label>
-                <input id="edit-observed-at" type="datetime-local" step="0.001" value={draft.observedAt} onChange={(e) => setDraft({ ...draft, observedAt: e.target.value })} aria-describedby="edit-observed-at-hint" />
-                <span id="edit-observed-at-hint" className="field-hint">Uses this device's local time zone. Clear it if the time is unknown.</span>
-              </div>
+              <ObservedTimeInput id="edit-observed-at" value={draft.observedAt} onChange={(value) => setDraft({ ...draft, observedAt: value })} offset={draft.observedOffset} onOffsetChange={(offset) => setDraft({ ...draft, observedOffset: offset })} hint="Uses this device's local time zone. Clear it if the time is unknown." />
               <SnapshotPicker file={snapshot} onChange={setSnapshot} existingPath={obs.image_path} remove={removePhoto} onRemoveChange={setRemovePhoto} onValidityChange={setSnapshotValid} disabled={saving} />
               {error && <div className="error-message" role="alert">{error}</div>}
               <div className="action-row">

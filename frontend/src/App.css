@@ -26,7 +26,7 @@ body {
 }
 
 a { color: var(--accent); text-decoration: none; }
-a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 2px solid #bcb3ff;
   outline-offset: 3px;
 }
@@ -247,7 +247,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   color: var(--muted);
 }
 
-.form-group input, .form-group textarea {
+.form-group input, .form-group textarea, .form-group select {
   padding: 0.65rem 0.9rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -258,7 +258,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   font-family: inherit;
 }
 
-.form-group input:focus, .form-group textarea:focus { border-color: var(--accent); }
+.form-group input:focus, .form-group textarea:focus, .form-group select:focus { border-color: var(--accent); }
 
 .form-intro, .field-hint { color: var(--muted); line-height: 1.5; }
 .form-intro { max-width: 640px; margin-bottom: 1.5rem; }

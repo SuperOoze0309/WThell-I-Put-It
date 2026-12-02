@@ -35,6 +35,16 @@ def _valid_host(raw):
     return port is None or 1 <= int(port) <= 65535
 
 
+def _request_origin(scope, host):
+    scheme = scope.get("scheme", "http")
+    authority = host.decode("ascii").lower()
+    if scheme == "http":
+        authority = authority.removesuffix(":80")
+    elif scheme == "https":
+        authority = authority.removesuffix(":443")
+    return f"{scheme}://{authority}"
+
+
 class LocalRequestGuard:
     """Reject non-local Host headers and browser Origins outside the local UI."""
 
@@ -46,7 +56,8 @@ class LocalRequestGuard:
             await self.app(scope, receive, send)
             return
 
-        if not _valid_host(_single_header(scope, b"host")):
+        host = _single_header(scope, b"host")
+        if not _valid_host(host):
             await JSONResponse({"detail": "Invalid local Host"}, status_code=400)(scope, receive, send)
             return
 
@@ -56,7 +67,7 @@ class LocalRequestGuard:
                 origin = origins[0].decode("ascii") if len(origins) == 1 else ""
             except UnicodeDecodeError:
                 origin = ""
-            if origin not in _ALLOWED_ORIGINS:
+            if origin != _request_origin(scope, host) and origin not in _ALLOWED_ORIGINS:
                 await JSONResponse({"detail": "Origin is not allowed"}, status_code=403)(scope, receive, send)
                 return
 
