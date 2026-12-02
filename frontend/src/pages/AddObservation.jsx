@@ -46,7 +46,7 @@ export default function AddObservation() {
   return (
     <div>
       <h2 className="page-title">Add an observation</h2>
-      <p className="form-intro">Record where you last saw an item. This is a manual entry; no camera is required.</p>
+      <p className="form-intro">Record where you saw an item. The time saved is when you create this record.</p>
       <form onSubmit={submit} className="settings-form">
         <div className="form-group">
           <label htmlFor="object-name">Object name</label>

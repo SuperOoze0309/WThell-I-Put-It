@@ -5,7 +5,9 @@ Start:  uvicorn main:app --reload --host 127.0.0.1 --port 8000
 """
 
 import os
+import re
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 import database
 from local_guard import LocalRequestGuard
 import snapshots
+import recognition
 from models import ObservationCreate, ObservationUpdate, SettingsUpdate
 
 # ---- app setup ----
@@ -90,6 +93,52 @@ def update_observation(obs_id: int, body: ObservationUpdate):
 @app.get("/api/stats")
 def get_stats():
     return database.get_stats()
+
+
+# ---- optional local recognition ----
+
+@app.get("/api/recognition/capabilities")
+def recognition_capabilities():
+    return {name: recognition.capability_status(name) for name in ("ocr", "objects")}
+
+
+@app.post("/api/observations/{obs_id}/recognition/{capability}", response_model=recognition.RecognitionResponse)
+def recognize_snapshot(obs_id: int, capability: Literal["ocr", "objects"]):
+    status = recognition.capability_status(capability)
+    if status["status"] != "ready":
+        raise HTTPException(status_code=503, detail="No local provider is configured for this capability.")
+    # Read only the record's stored snapshot, never a user-provided path. The
+    # snapshot lock protects the read against normal in-process replacement.
+    with snapshots.lock:
+        obs = database.get_observation_by_id(obs_id)
+        if obs is None:
+            raise HTTPException(status_code=404, detail="Observation not found")
+        filename = obs.get("image_path") or ""
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", filename) or filename in (".", ".."):
+            raise HTTPException(status_code=409, detail="This observation has no usable snapshot.")
+        path = os.path.join(SNAPSHOT_DIR, filename)
+        try:
+            if os.path.islink(path):
+                raise OSError("Snapshot is a link")
+            with open(path, "rb") as f:
+                image = f.read(snapshots.MAX_BYTES + 1)
+        except OSError:
+            raise HTTPException(status_code=409, detail="The observation snapshot is unavailable.") from None
+        if not image or len(image) > snapshots.MAX_BYTES:
+            raise HTTPException(status_code=409, detail="The observation snapshot is invalid or too large.")
+    try:
+        output = recognition.run(capability, status["provider"], image)
+    except recognition.RecognitionBusy:
+        raise HTTPException(status_code=503, detail="A recognition request is already running; try again later.") from None
+    except recognition.RecognitionTimeout:
+        raise HTTPException(status_code=504, detail="The local recognition provider timed out.") from None
+    except recognition.RecognitionFailed:
+        raise HTTPException(status_code=502, detail="The local recognition provider failed or returned invalid data.") from None
+    with snapshots.lock:
+        current = database.get_observation_by_id(obs_id)
+        if current is None or current.get("image_path") != filename:
+            raise HTTPException(status_code=409, detail="The snapshot changed during recognition. Try again.")
+    return {"capability": capability, "provider": status["provider"], "snapshot": filename, **output.model_dump()}
 
 
 # ---- settings ----

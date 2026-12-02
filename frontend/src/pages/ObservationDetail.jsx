@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
+import RecognitionPanel from "../components/RecognitionPanel";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -152,7 +153,7 @@ export default function ObservationDetail() {
           </div>
 
           <div className="card-meta" style={{ marginTop: "0.3rem" }}>
-            <span>Last seen: {obs.timestamp}</span>
+            <span>Recorded: {obs.timestamp}</span>
             <span>Camera: {obs.camera_id}</span>
           </div>
 
@@ -198,6 +199,7 @@ export default function ObservationDetail() {
               {obs.bbox.w.toFixed(2)}&times;{obs.bbox.h.toFixed(2)}
             </div>
           )}
+          <RecognitionPanel key={`${id}:${obs.image_path}`} id={id} snapshotPath={obs.image_path} />
           {notice && <div className="error-message" role="alert">{notice}</div>}
           {error && <div className="error-message" role="alert">{error}</div>}
           <div className="action-row">

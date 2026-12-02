@@ -43,7 +43,7 @@ export default function ObservationCard({ observation, showLink = true }) {
           {(confidence * 100).toFixed(0)}%
         </span>
         <span>{camera_id}</span>
-        <span>{timestamp}</span>
+        <span>Recorded: {timestamp}</span>
         {status !== "observed" && (
           <span style={{ color: "var(--orange)" }}>{statusLabel}</span>
         )}

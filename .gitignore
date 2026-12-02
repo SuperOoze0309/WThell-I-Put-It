@@ -17,3 +17,4 @@ backend/memory.db
 backend/memory.db-*
 backend/storage/
 backend/__pycache__/
+backend/local_demo_adapter.py

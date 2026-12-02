@@ -155,6 +155,7 @@ The GUI includes:
 - **Add** — manually record an object, location, optional notes and a photo
 - **Search** — query objects by name
 - **Detail view** — inspect, edit or delete an observation and its photo
+- **Image recognition** — separate extension points for object detection and OCR; no recognition model is included or enabled by default
 - **Settings** — saved placeholders for future camera, confidence and retention features; changing them does not operate a camera, filter observations, or delete old data
 
 Data is stored locally in `backend/memory.db`. The CLI and web interface share it; keep the database and its SQLite sidecar files private. Photos are stored in `backend/storage/snapshots/`, not uploaded to a cloud service. Choose a JPEG, PNG or WebP up to 8 MiB and 20 megapixels; supported mobile browsers may offer a camera when you choose “Take photo”. The app re-encodes photos without source metadata and corrects EXIF orientation. It does not continuously capture or recognize images. See [privacy](docs/privacy.md) for storage and deletion details.
@@ -208,6 +209,7 @@ See [docs/roadmap.md](docs/roadmap.md) for the full plan. The short summary:
 
 - [docs/confidence.md](docs/confidence.md) — what the confidence score means (and what it definitely doesn't)
 - [docs/privacy.md](docs/privacy.md) — local-first privacy design
+- [docs/recognition.md](docs/recognition.md) — local OCR and object-recognition adapter contracts
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development and contribution guide
 
 ## License / 许可证

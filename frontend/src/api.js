@@ -21,6 +21,8 @@ export const searchObservations = (query, limit = 50, offset = 0) => request(`/o
 export const fetchObservation = (id) => request(`/observations/${id}`);
 export const fetchStats = () => request("/stats");
 export const fetchSettings = () => request("/settings");
+export const fetchRecognitionCapabilities = () => request("/recognition/capabilities");
+export const recognizeSnapshot = (id, capability) => request(`/observations/${id}/recognition/${capability}`, { method: "POST" });
 export const deleteObservation = (id) => request(`/observations/${id}`, { method: "DELETE" });
 export const createObservation = (data) => request("/observations", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
