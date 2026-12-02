@@ -9,7 +9,12 @@ async function request(path, options = {}, {
 } = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  const writeHint = changesData ? " Check the record before trying again. Your change may already have been saved." : "";
+  let writeHint = "";
+  if (changesData) {
+    writeHint = options.headers?.["Idempotency-Key"]
+      ? " Try saving this form again as it is. Check your records first if you edit a field or select the photo again."
+      : " Check the record before trying again. Your change may already have been saved.";
+  }
   try {
     const response = await fetch(`${BASE}${path}`, { ...options, signal: controller.signal })
       .catch(() => {
@@ -50,14 +55,14 @@ export const recognizeSnapshot = (id, capability) => request(`/observations/${id
   method: "POST",
 }, { timeoutMs: RECOGNITION_TIMEOUT_MS, changesData: false });
 export const deleteObservation = (id) => request(`/observations/${id}`, { method: "DELETE" });
-export const createObservation = (data) => request("/observations", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+export const createObservation = (data, idempotencyKey) => request("/observations", {
+  method: "POST", headers: { "Content-Type": "application/json", ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) }, body: JSON.stringify(data),
 });
-export const createObservationWithSnapshot = (data, file) => {
+export const createObservationWithSnapshot = (data, file, idempotencyKey) => {
   const body = new FormData();
   body.append("observation", JSON.stringify(data));
   body.append("snapshot", file, file.name);
-  return request("/observations/with-snapshot", { method: "POST", body }, { timeoutMs: SNAPSHOT_TIMEOUT_MS });
+  return request("/observations/with-snapshot", { method: "POST", body, ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}) }, { timeoutMs: SNAPSHOT_TIMEOUT_MS });
 };
 export const updateObservation = (id, data) => request(`/observations/${id}`, {
   method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),

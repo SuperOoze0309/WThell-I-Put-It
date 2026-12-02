@@ -179,12 +179,16 @@ When you add a record with a photo, the app validates the photo before saving th
 Camera adapters can create both in one local request. The endpoint accepts `observation` as a JSON text field and `snapshot` as an image file, and returns the new record with HTTP 201.
 
 ```bash
+CAPTURE_ID=$(python -c 'import uuid; print(uuid.uuid4())')
 curl http://127.0.0.1:8000/api/observations/with-snapshot \
+  -H "Idempotency-Key: $CAPTURE_ID" \
   -F 'observation={"object_name":"keys","location_hint":"entry table","camera_id":"entry","observed_at":"2026-12-01T15:30:00-08:00"}' \
   -F 'snapshot=@photo.jpg;type=image/jpeg'
 ```
 
-Send `observed_at` as an ISO 8601 calendar date and time with an offset. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline uses the save time for sorting. For a text-only record, use `POST /api/observations`. Use `PUT /api/observations/{id}/snapshot` to attach or replace a photo on an existing record. If a request times out, check for the record before retrying because the server may have finished saving it.
+Send `observed_at` as an ISO 8601 calendar date and time with an offset. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline uses the save time for sorting. Use `POST /api/observations` for a text-only record and `PUT /api/observations/{id}/snapshot` to attach or replace a photo on an existing record.
+
+Both creation endpoints accept `Idempotency-Key`. Generate a random UUID for each new observation and keep it for retries of the same metadata and image bytes. The same key and request return the existing record, even after the service restarts. A key reused with different content returns HTTP 409. Retrying a request for a deleted record returns HTTP 410. The web form keeps the key for retries with the same fields and selected file while the form stays open. After a reload or a change to the form, check the records list for any previous submission before saving again.
 
 ### Run backend tests
 

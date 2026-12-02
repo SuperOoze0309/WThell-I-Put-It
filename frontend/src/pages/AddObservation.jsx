@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createObservation, createObservationWithSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import ObservedTimeInput from "../components/ObservedTimeInput";
 import { observedTimeForInput, observedTimeToUtc } from "../observedTime";
+import { createSubmissionKeyCache } from "../submissionKey";
 
 export default function AddObservation() {
   const navigate = useNavigate();
@@ -17,6 +18,9 @@ export default function AddObservation() {
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState(null);
   const [snapshotValid, setSnapshotValid] = useState(true);
+  const inFlight = useRef(false);
+  const submissionKey = useRef(null);
+  if (!submissionKey.current) submissionKey.current = createSubmissionKeyCache();
 
   function changeSnapshot(file, capturedAt) {
     setSnapshot(file);
@@ -28,7 +32,7 @@ export default function AddObservation() {
 
   async function submit(e) {
     e.preventDefault();
-    if (saving || !snapshotValid) return;
+    if (inFlight.current || saving || !snapshotValid) return;
     if (!name.trim() || !location.trim()) {
       setError("Enter an object name and location.");
       return;
@@ -36,6 +40,7 @@ export default function AddObservation() {
     let observedUtc;
     try { observedUtc = observedTimeToUtc(observedAt, observedOffset); }
     catch (err) { setError(err.message); return; }
+    inFlight.current = true;
     setError("");
     setSaving(true);
     try {
@@ -43,11 +48,14 @@ export default function AddObservation() {
         object_name: name.trim(), location_hint: location.trim(), notes: notes.trim(),
         confidence: Number(confidence), camera_id: "manual_web", observed_at: observedUtc,
       };
-      const observation = snapshot ? await createObservationWithSnapshot(data, snapshot) : await createObservation(data);
+      const key = submissionKey.current(data, snapshot);
+      const observation = snapshot ? await createObservationWithSnapshot(data, snapshot, key) : await createObservation(data, key);
       navigate(`/observation/${observation.id}`);
     } catch (err) {
       setError(err.message);
       setSaving(false);
+    } finally {
+      inFlight.current = false;
     }
   }
 

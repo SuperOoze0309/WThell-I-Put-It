@@ -144,7 +144,7 @@ def replace(directory, obs_id, data, content_type):
         return updated
 
 
-def create_observation(directory, data, image, content_type):
+def create_observation(directory, data, image, content_type, *, idempotency_key=None, fingerprint=None):
     """Validate first, write a unique photo, then commit its observation.
 
     On ordinary failures the new file is removed. If the database cannot be
@@ -162,7 +162,14 @@ def create_observation(directory, data, image, content_type):
                 created = True
                 output.write(encoded)
             # The server owns the snapshot name; no client-provided path is used.
-            return database.add_observation({**data, "image_path": filename})
+            saved = {**data, "image_path": filename}
+            if idempotency_key is None:
+                return database.add_observation(saved)
+            result = database.add_observation(saved, idempotency_key=idempotency_key, fingerprint=fingerprint)
+            if result["image_path"] != filename:
+                # Another process won the key race. Do not leave our photo.
+                remove_unreferenced(directory, filename)
+            return result
         except BaseException:
             if created:
                 try:

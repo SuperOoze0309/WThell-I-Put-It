@@ -99,6 +99,13 @@ def _init_db_schema(conn):
             value TEXT NOT NULL
         );
 
+        -- No foreign key: keep tombstones after an observation is deleted.
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+            key TEXT PRIMARY KEY,
+            fingerprint TEXT NOT NULL,
+            observation_id INTEGER NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS observations_timeline_idx
             ON observations (timestamp DESC, id DESC);
     """)
@@ -218,10 +225,50 @@ def get_observation_by_id(obs_id):
     return _row_to_obs(row) if row else None
 
 
-def add_observation(data: dict):
+class IdempotencyConflict(Exception):
+    pass
+
+
+class IdempotencyGone(Exception):
+    pass
+
+
+def _find_idempotent(conn, key, fingerprint):
+    entry = conn.execute("SELECT fingerprint, observation_id FROM idempotency_keys WHERE key = ?", (key,)).fetchone()
+    if entry is None:
+        return None
+    if entry["fingerprint"] != fingerprint:
+        raise IdempotencyConflict()
+    row = conn.execute("SELECT * FROM observations WHERE id = ?", (entry["observation_id"],)).fetchone()
+    if row is None:
+        raise IdempotencyGone()
+    return _row_to_obs(row)
+
+
+def find_idempotent(key, fingerprint):
+    """Look up an existing key without writing; the write transaction rechecks."""
+    conn = get_connection()
+    try:
+        return _find_idempotent(conn, key, fingerprint)
+    finally:
+        conn.close()
+
+
+def add_observation(data: dict, *, idempotency_key=None, fingerprint=None):
     conn = get_connection()
     committed = False
     try:
+        if idempotency_key is not None:
+            if not fingerprint:
+                raise ValueError("A fingerprint is required for an idempotency key")
+            # Serializes key lookup + row creation across processes, preventing
+            # two callers from both passing the check for the same key.
+            conn.execute("BEGIN IMMEDIATE")
+            existing = _find_idempotent(conn, idempotency_key, fingerprint)
+            if existing is not None:
+                conn.commit()
+                committed = True
+                return existing
         bbox = data.get("bbox")
         cursor = conn.execute(
             """INSERT INTO observations
@@ -250,6 +297,9 @@ def add_observation(data: dict):
         # record is durable, leading callers to wrongly remove its snapshot.
         row = conn.execute("SELECT * FROM observations WHERE id = ?", (cursor.lastrowid,)).fetchone()
         result = _row_to_obs(row)
+        if idempotency_key is not None:
+            conn.execute("INSERT INTO idempotency_keys (key, fingerprint, observation_id) VALUES (?, ?, ?)",
+                         (idempotency_key, fingerprint, cursor.lastrowid))
         conn.commit()
         committed = True
         return result

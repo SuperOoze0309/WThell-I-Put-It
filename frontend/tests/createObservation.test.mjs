@@ -12,7 +12,7 @@ test("a record with a photo is sent in one multipart request", async (t) => {
   };
   const data = { object_name: "keys", location_hint: "desk", observed_at: null };
   const image = new File([new Uint8Array([1, 2, 3])], "snapshot.jpg", { type: "image/jpeg" });
-  const result = await createObservationWithSnapshot(data, image);
+  const result = await createObservationWithSnapshot(data, image, "test-request-id");
   assert.equal(result.id, 42);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].path, "/api/observations/with-snapshot");
@@ -23,7 +23,8 @@ test("a record with a photo is sent in one multipart request", async (t) => {
   assert.equal(sent.name, image.name);
   assert.equal(sent.type, image.type);
   assert.deepEqual([...new Uint8Array(await sent.arrayBuffer())], [1, 2, 3]);
-  assert.equal(requests[0].options.headers, undefined, "browser supplies multipart boundary");
+  assert.equal(requests[0].options.headers["Idempotency-Key"], "test-request-id");
+  assert.equal(requests[0].options.headers["Content-Type"], undefined, "browser supplies multipart boundary");
 });
 
 test("a record without a photo still uses the JSON endpoint", async (t) => {
@@ -34,8 +35,9 @@ test("a record without a photo still uses the JSON endpoint", async (t) => {
     captured = { path, options };
     return new Response(JSON.stringify({ id: 1 }), { headers: { "Content-Type": "application/json" } });
   };
-  await createObservation({ object_name: "phone" });
+  await createObservation({ object_name: "phone" }, "test-text-id");
   assert.equal(captured.path, "/api/observations");
   assert.equal(captured.options.headers["Content-Type"], "application/json");
+  assert.equal(captured.options.headers["Idempotency-Key"], "test-text-id");
   assert.deepEqual(JSON.parse(captured.options.body), { object_name: "phone" });
 });

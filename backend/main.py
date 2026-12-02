@@ -19,6 +19,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 import database
+import idempotency
 from local_guard import LocalRequestGuard
 import snapshots
 import recognition
@@ -31,6 +32,11 @@ routes = APIRouter()
 
 _MAX_OBSERVATION_FIELD = 64 * 1024
 _MAX_MULTIPART_BODY = snapshots.MAX_BYTES + 128 * 1024
+_IDEMPOTENCY_PARAMETER = {
+    "name": "Idempotency-Key", "in": "header", "required": False,
+    "description": "Reuse for an identical creation request; never reuse for different content.",
+    "schema": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.:-]+$"},
+}
 
 
 class _MultipartTooLarge(Exception):
@@ -60,7 +66,7 @@ def create_app():
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Idempotency-Key"],
     )
     app.add_middleware(LocalRequestGuard)
     app.include_router(routes)
@@ -85,7 +91,7 @@ def search_observations(
 
 @routes.post(
     "/api/observations/with-snapshot", status_code=201,
-    openapi_extra={"requestBody": {"required": True, "content": {"multipart/form-data": {
+    openapi_extra={"parameters": [_IDEMPOTENCY_PARAMETER], "requestBody": {"required": True, "content": {"multipart/form-data": {
         "schema": {"type": "object", "required": ["observation", "snapshot"], "properties": {
             "observation": {"type": "string", "description": "JSON-encoded ObservationCreate"},
             "snapshot": {"type": "string", "format": "binary"},
@@ -94,6 +100,7 @@ def search_observations(
 )
 async def create_observation_with_snapshot(request: Request):
     """Create a record and its image with one bounded multipart request."""
+    key = idempotency.request_key(request)
     try:
         media_type, parameters = parse_options_header(request.headers.get("content-type", ""))
     except (TypeError, ValueError):
@@ -159,9 +166,25 @@ async def create_observation_with_snapshot(request: Request):
         await form.close()
     # No request resource cleanup may fail after the database has committed.
     try:
+        data = body.model_dump()
+        fingerprint = None
+        if key:
+            # Hashing up to 8 MiB and accessing SQLite should not occupy the
+            # event loop while other local UI requests are waiting.
+            def lookup():
+                value = idempotency.fingerprint("with-snapshot", data, image, content_type)
+                return value, database.find_idempotent(key, value)
+            fingerprint, previous = await run_in_threadpool(lookup)
+            if previous is not None:
+                return previous
         return await run_in_threadpool(
-            snapshots.create_observation, SNAPSHOT_DIR, body.model_dump(), image, content_type,
+            snapshots.create_observation, SNAPSHOT_DIR, data, image, content_type,
+            idempotency_key=key, fingerprint=fingerprint,
         )
+    except database.IdempotencyConflict:
+        raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different request.") from None
+    except database.IdempotencyGone:
+        raise HTTPException(status_code=410, detail="The original observation was deleted; it will not be recreated.") from None
     except snapshots.InvalidSnapshot as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -174,11 +197,18 @@ def get_observation(obs_id: int):
     return obs
 
 
-@routes.post("/api/observations")
-def create_observation(body: ObservationCreate):
-    with snapshots.lock:
-        obs = database.add_observation(body.model_dump())
-    return obs
+@routes.post("/api/observations", openapi_extra={"parameters": [_IDEMPOTENCY_PARAMETER]})
+def create_observation(body: ObservationCreate, request: Request):
+    key = idempotency.request_key(request)
+    data = body.model_dump()
+    fingerprint = idempotency.fingerprint("observation", data) if key else None
+    try:
+        with snapshots.lock:
+            return database.add_observation(data, idempotency_key=key, fingerprint=fingerprint)
+    except database.IdempotencyConflict:
+        raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different request.") from None
+    except database.IdempotencyGone:
+        raise HTTPException(status_code=410, detail="The original observation was deleted; it will not be recreated.") from None
 
 
 @routes.delete("/api/observations/{obs_id}", status_code=204)
