@@ -43,6 +43,7 @@ export const fetchObservations = (limit = 20, offset = 0) => request(`/observati
 export const searchObservations = (query, limit = 50, offset = 0) => request(`/observations/search?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`);
 export const fetchObservation = (id) => request(`/observations/${id}`);
 export const fetchStats = () => request("/stats");
+export const snapshotUrl = (filename, preview = false) => `${BASE}/snapshots/${encodeURIComponent(filename)}${preview ? "?preview=true" : ""}`;
 export const fetchSettings = () => request("/settings");
 export const fetchRecognitionCapabilities = () => request("/recognition/capabilities");
 export const recognizeSnapshot = (id, capability) => request(`/observations/${id}/recognition/${capability}`, {

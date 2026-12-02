@@ -196,6 +196,61 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(client.delete(route).status_code, 200)
             self.assertTrue(os.path.exists(legacy))
 
+    def test_lightweight_preview_is_bounded_cached_and_removed(self):
+        snapshots._cached_preview.cache_clear()
+        self.addCleanup(snapshots._cached_preview.cache_clear)
+        source = io.BytesIO()
+        Image.new("RGBA", (1600, 1200), (0, 0, 0, 0)).save(source, format="PNG")
+        with TestClient(app, base_url="http://localhost") as client:
+            obs_id = client.post("/api/observations", json={"object_name": "preview test"}).json()["id"]
+            route = f"/api/observations/{obs_id}/snapshot"
+            result = client.put(route, content=source.getvalue(), headers={"Content-Type": "image/png"})
+            self.assertEqual(result.status_code, 200)
+            name = result.json()["image_path"]
+            url = f"/api/snapshots/{name}"
+            original = client.get(url)
+            with Image.open(io.BytesIO(original.content)) as image:
+                self.assertEqual(image.format, "PNG")
+                self.assertEqual(image.size, (1600, 1200))
+            first = client.get(url, params={"preview": "true"})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.headers["content-type"], "image/jpeg")
+            self.assertEqual(first.headers["cache-control"], "no-store")
+            with Image.open(io.BytesIO(first.content)) as image:
+                self.assertEqual(image.size, (960, 720))
+                self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
+                self.assertFalse(image.getexif())
+            self.assertEqual(client.get(url, params={"preview": "true"}).content, first.content)
+            self.assertEqual(snapshots._cached_preview.cache_info().hits, 1)
+            self.assertEqual(client.get(url).content, original.content)
+            with patch.object(snapshots, "MAX_PIXELS", 10):
+                # Clear the cache to exercise validation of an uncached preview.
+                snapshots._cached_preview.cache_clear()
+                self.assertEqual(client.get(url, params={"preview": "true"}).status_code, 422)
+            self.assertEqual(client.get(url, params={"preview": "true"}).status_code, 200)
+            self.assertEqual(client.delete(route).status_code, 200)
+            self.assertEqual(snapshots._cached_preview.cache_info().currsize, 0)
+            self.assertEqual(client.get(url, params={"preview": "true"}).status_code, 404)
+
+    def test_preview_respects_legacy_orientation_and_cache_bound(self):
+        snapshots._cached_preview.cache_clear()
+        self.addCleanup(snapshots._cached_preview.cache_clear)
+        os.makedirs(main.SNAPSHOT_DIR, exist_ok=True)
+        with TestClient(app, base_url="http://localhost") as client:
+            for index in range(5):
+                image = Image.new("RGB", (1200, 600), "red")
+                metadata = Image.Exif()
+                metadata[274] = 6
+                path = os.path.join(main.SNAPSHOT_DIR, f"legacy-{index}.jpg")
+                image.save(path, format="JPEG", exif=metadata)
+                result = client.get(f"/api/snapshots/legacy-{index}.jpg?preview=true")
+                self.assertEqual(result.status_code, 200)
+                with Image.open(io.BytesIO(result.content)) as preview:
+                    self.assertEqual(preview.size, (480, 960))
+                    self.assertFalse(preview.getexif())
+            self.assertEqual(snapshots._cached_preview.cache_info().currsize, 4)
+            self.assertEqual(len(os.listdir(main.SNAPSHOT_DIR)), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

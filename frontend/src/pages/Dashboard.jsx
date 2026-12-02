@@ -3,7 +3,7 @@ import { fetchObservations, fetchStats } from "../api";
 import ObservationCard from "../components/ObservationCard";
 import { Link } from "react-router-dom";
 
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 12;
 
 export default function Dashboard() {
   const [obs, setObs] = useState([]);

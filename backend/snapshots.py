@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import uuid
+from functools import lru_cache
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -20,6 +21,46 @@ logger = logging.getLogger(__name__)
 
 class InvalidSnapshot(ValueError):
     pass
+
+
+@lru_cache(maxsize=4)
+def _cached_preview(path, modified_ns, file_size):
+    """Keep only four small previews in memory; never write derived files."""
+    if file_size <= 0 or file_size > MAX_BYTES:
+        raise InvalidSnapshot("Image exceeds the 8 MiB limit.")
+    try:
+        with open(path, "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+        if not data or len(data) > MAX_BYTES:
+            raise InvalidSnapshot("Image exceeds the 8 MiB limit.")
+        with Image.open(io.BytesIO(data)) as source:
+            if source.format not in ("JPEG", "PNG", "WEBP"):
+                raise InvalidSnapshot("Unsupported image format.")
+            if source.width <= 0 or source.height <= 0 or source.width * source.height > MAX_PIXELS:
+                raise InvalidSnapshot("Image exceeds the 20 megapixel limit.")
+            if getattr(source, "n_frames", 1) != 1:
+                raise InvalidSnapshot("Animated images are not supported.")
+            source.thumbnail((960, 960), Image.Resampling.LANCZOS, reducing_gap=3.0)
+            oriented = ImageOps.exif_transpose(source)
+            rgba = oriented.convert("RGBA")
+            clean = Image.new("RGB", rgba.size, "white")
+            clean.paste(rgba, mask=rgba.getchannel("A"))
+            out = io.BytesIO()
+            clean.save(out, format="JPEG", quality=70, optimize=True)
+            return out.getvalue()
+    except InvalidSnapshot:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise InvalidSnapshot("Could not decode this image.") from exc
+
+
+def preview(path):
+    """Read an existing image while coordinating with in-process deletion."""
+    with lock:
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        info = os.stat(path)
+        return _cached_preview(path, info.st_mtime_ns, info.st_size)
 
 
 def encode_image(data, content_type):
@@ -99,6 +140,7 @@ def replace(directory, obs_id, data, content_type):
                     pass
             raise
         remove_unreferenced(directory, old["image_path"])
+        _cached_preview.cache_clear()
         return updated
 
 
@@ -107,6 +149,7 @@ def detach(directory, obs_id):
         old, updated = database.set_snapshot(obs_id, "")
         if updated is not None:
             remove_unreferenced(directory, old["image_path"])
+            _cached_preview.cache_clear()
         return updated
 
 
@@ -116,4 +159,5 @@ def delete_observation(directory, obs_id):
         if old is None or not database.delete_observation(obs_id):
             return False
         remove_unreferenced(directory, old["image_path"])
+        _cached_preview.cache_clear()
         return True

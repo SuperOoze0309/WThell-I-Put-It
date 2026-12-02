@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
-import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot } from "../api";
+import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot, snapshotUrl } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import RecognitionPanel from "../components/RecognitionPanel";
 
@@ -25,6 +25,7 @@ export default function ObservationDetail() {
   const [snapshotValid, setSnapshotValid] = useState(true);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [notice, setNotice] = useState(routeLocation.state?.snapshotError || "");
+  const [failedPreview, setFailedPreview] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -35,6 +36,7 @@ export default function ObservationDetail() {
     setSnapshot(null);
     setSnapshotValid(true);
     setRemovePhoto(false);
+    setFailedPreview(null);
     setNotice(routeLocation.state?.snapshotError || "");
     fetchObservation(id)
       .then((value) => { if (active) setObs(value); })
@@ -106,6 +108,7 @@ export default function ObservationDetail() {
     obs.bbox.y != null &&
     obs.bbox.w != null &&
     obs.bbox.h != null;
+  const previewFailed = failedPreview === obs.image_path;
 
   return (
     <div>
@@ -169,23 +172,29 @@ export default function ObservationDetail() {
 
           {/* snapshot / image area */}
           {obs.image_path ? (
-            <div className="bbox-overlay" style={{ marginTop: "1rem" }}>
-              <img
-                src={`/api/snapshots/${encodeURIComponent(obs.image_path)}`}
-                alt={obs.object_name}
-                style={{ width: "100%", borderRadius: "var(--radius)" }}
-              />
-              {hasBbox && (
-                <div
-                  className="bbox-rect"
-                  style={{
-                    left: `${obs.bbox.x * 100}%`,
-                    top: `${obs.bbox.y * 100}%`,
-                    width: `${obs.bbox.w * 100}%`,
-                    height: `${obs.bbox.h * 100}%`,
-                  }}
-                />
-              )}
+            <div className="detail-snapshot">
+              <div className="bbox-overlay">
+                {previewFailed ? <p className="field-hint">Photo preview unavailable.</p> : (
+                  <img
+                    src={snapshotUrl(obs.image_path, true)}
+                    alt={obs.object_name}
+                    decoding="async"
+                    onError={() => setFailedPreview(obs.image_path)}
+                  />
+                )}
+                {!previewFailed && hasBbox && (
+                  <div
+                    className="bbox-rect"
+                    style={{
+                      left: `${obs.bbox.x * 100}%`,
+                      top: `${obs.bbox.y * 100}%`,
+                      width: `${obs.bbox.w * 100}%`,
+                      height: `${obs.bbox.h * 100}%`,
+                    }}
+                  />
+                )}
+              </div>
+              <a href={snapshotUrl(obs.image_path)} target="_blank" rel="noreferrer">Open full-resolution photo</a>
             </div>
           ) : (
             <div className="image-placeholder">

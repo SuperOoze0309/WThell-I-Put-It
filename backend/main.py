@@ -11,7 +11,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 import database
@@ -189,10 +189,18 @@ def delete_snapshot(obs_id: int):
     return obs
 
 @app.get("/api/snapshots/{filename}")
-def get_snapshot(filename: str):
+def get_snapshot(filename: str, preview: bool = False):
     if filename in (".", "..") or os.path.basename(filename) != filename:
         raise HTTPException(status_code=404, detail="Snapshot not found")
     filepath = os.path.join(SNAPSHOT_DIR, filename)
     if os.path.islink(filepath) or not os.path.isfile(filepath):
         raise HTTPException(status_code=404, detail="Snapshot not found")
+    if preview:
+        try:
+            content = snapshots.preview(filepath)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except snapshots.InvalidSnapshot as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return Response(content=content, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
     return FileResponse(filepath)

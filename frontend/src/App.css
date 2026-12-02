@@ -210,6 +210,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   position: relative;
 }
 
+.detail-snapshot { margin-top: 1rem; }
+.detail-snapshot img { display: block; width: 100%; border-radius: var(--radius); }
+.detail-snapshot a { display: inline-block; margin-top: 0.5rem; }
+
 .bbox-rect {
   position: absolute;
   border: 2px dashed var(--accent2);

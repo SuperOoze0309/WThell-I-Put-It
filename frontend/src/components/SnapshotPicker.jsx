@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { snapshotUrl } from "../api";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -46,7 +47,7 @@ export default function SnapshotPicker({ file, onChange, existingPath, remove, o
       </div>
       {error && <span className="snapshot-error" role="alert">{error}</span>}
       {error && <button type="button" className="secondary-button" disabled={disabled} onClick={() => { setError(""); onValidityChange?.(true); }}>Continue without new image</button>}
-      {(preview || (existingPath && !remove)) && <img className="snapshot-preview" src={preview || `/api/snapshots/${encodeURIComponent(existingPath)}`} alt={preview ? "Selected snapshot preview" : "Current snapshot"} />}
+      {(preview || (existingPath && !remove)) && <img className="snapshot-preview" src={preview || snapshotUrl(existingPath, true)} alt={preview ? "Selected snapshot preview" : "Current snapshot"} decoding="async" />}
       {file && <button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange(null); setError(""); onValidityChange?.(true); }}>Clear selected image</button>}
       {existingPath && !file && <label className="snapshot-remove"><input type="checkbox" checked={remove} disabled={disabled} onChange={(event) => onRemoveChange(event.target.checked)} /> Remove current snapshot when saving</label>}
     </div>

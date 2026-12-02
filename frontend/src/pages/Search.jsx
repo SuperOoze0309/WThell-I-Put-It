@@ -2,7 +2,7 @@ import { useState } from "react";
 import { searchObservations } from "../api";
 import ObservationCard from "../components/ObservationCard";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 export default function Search() {
   const [query, setQuery] = useState("");

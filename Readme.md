@@ -156,7 +156,7 @@ The GUI includes:
 - **Dashboard** — recent observations with stats bar
 - **Add** — manually record an object, location, optional notes and a photo
 - **Search** — query objects by name
-- **Detail view** — inspect, edit or delete an observation and its photo
+- **Detail view** — inspect, edit or delete an observation, view a lightweight photo preview, or open the full-resolution photo
 - **Image recognition** — separate extension points for object detection and OCR; no recognition model is included or enabled by default
 - **Settings** — saved placeholders for future camera, confidence and retention features; changing them does not operate a camera, filter observations, or delete old data
 
