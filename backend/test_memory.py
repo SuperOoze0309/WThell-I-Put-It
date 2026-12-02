@@ -9,7 +9,10 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 import database
+import main
+import snapshots
 from main import app
 
 
@@ -18,10 +21,13 @@ class MemoryTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_patch = patch.object(database, "DB_PATH", os.path.join(self.tmp.name, "memory.db"))
         self.db_patch.start()
+        self.snapshot_patch = patch.object(main, "SNAPSHOT_DIR", os.path.join(self.tmp.name, "snapshots"))
+        self.snapshot_patch.start()
         database.init_db()
 
     def tearDown(self):
         self.db_patch.stop()
+        self.snapshot_patch.stop()
         self.tmp.cleanup()
 
     def test_import_is_explicit_atomic_and_never_automatic_after_deletion(self):
@@ -55,7 +61,7 @@ class MemoryTests(unittest.TestCase):
         for name in ("Straße", "unrelated", "STRASSE", "other", "strasse"):
             database.add_observation({"object_name": name})
         self.assertEqual(database.get_stats()["unique_objects"], 3)
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://localhost") as client:
             page1 = client.get("/api/observations/search", params={"q": "strasse", "limit": 2}).json()
             page2 = client.get("/api/observations/search", params={"q": "strasse", "limit": 2, "offset": 2}).json()
             self.assertEqual([o["object_name"] for o in page1], ["strasse", "STRASSE"])
@@ -82,7 +88,7 @@ class MemoryTests(unittest.TestCase):
             before = f.read()
         with contextlib.redirect_stdout(io.StringIO()):
             cli.cmd_add(["keys", "desk", "0.9", "note"])
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://localhost") as client:
             self.assertEqual(client.get("/api/observations/search", params={"q": "keys"}).json()[0]["location_hint"], "desk")
             created = client.post("/api/observations", json={"object_name": "phone", "location_hint": "shelf"})
             self.assertEqual(created.status_code, 200)
@@ -95,13 +101,14 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(f.read(), before)
 
     def test_api_validation_and_cors(self):
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://localhost") as client:
             for body in ({"object_name": "  "}, {"object_name": "x", "confidence": 2},
                          {"object_name": "x", "bbox": {"x": .9, "y": 0, "w": .2, "h": .2}},
                          {"object_name": "x", "status": "invalid"}):
                 self.assertEqual(client.post("/api/observations", json=body).status_code, 422)
             self.assertEqual(client.put("/api/settings", json={"retention_days": -1}).status_code, 422)
             response = client.get("/api/observations", headers={"Origin": "https://example.com"})
+            self.assertEqual(response.status_code, 403)
             self.assertNotIn("access-control-allow-origin", response.headers)
             response = client.get("/api/observations", headers={"Origin": "http://localhost:5173"})
             self.assertEqual(response.headers["access-control-allow-origin"], "http://localhost:5173")
@@ -115,7 +122,7 @@ class MemoryTests(unittest.TestCase):
             self.assertIn("PATCH", response.headers["access-control-allow-methods"])
 
     def test_edit_preserves_other_fields_and_validates_input(self):
-        with TestClient(app) as client:
+        with TestClient(app, base_url="http://localhost") as client:
             original = client.post("/api/observations", json={"object_name": "keys", "object_type": "tool", "camera_id": "cam", "location_hint": "desk", "notes": "old", "confidence": 0.9}).json()
             obs_id = original["id"]
             response = client.patch(f"/api/observations/{obs_id}", json={"object_name": "  Keys  ", "location_hint": "shelf", "notes": "new", "confidence": 0.7})
@@ -128,6 +135,66 @@ class MemoryTests(unittest.TestCase):
             for invalid in ({"object_name": "  "}, {"confidence": 1.1}, {"notes": None}, {"camera_id": "changed"}):
                 self.assertEqual(client.patch(f"/api/observations/{obs_id}", json=invalid).status_code, 422)
             self.assertEqual(client.patch("/api/observations/99999", json={"notes": "x"}).status_code, 404)
+
+    def test_snapshot_upload_replace_detach_and_delete(self):
+        out = io.BytesIO()
+        exif = Image.Exif()
+        exif[271] = "private-camera"
+        exif[274] = 6  # rotate the image when displayed
+        Image.new("RGB", (6, 4), "red").save(out, format="JPEG", exif=exif)
+        headers = {"Content-Type": "image/jpeg"}
+        with TestClient(app, base_url="http://localhost") as client:
+            obs_id = client.post("/api/observations", json={"object_name": "keys"}).json()["id"]
+            route = f"/api/observations/{obs_id}/snapshot"
+            result = client.put(route, content=out.getvalue(), headers=headers)
+            self.assertEqual(result.status_code, 200, result.text)
+            name = result.json()["image_path"]
+            self.assertTrue(os.path.exists(os.path.join(main.SNAPSHOT_DIR, name)))
+            image_response = client.get(f"/api/snapshots/{name}")
+            self.assertEqual(image_response.status_code, 200)
+            with Image.open(io.BytesIO(image_response.content)) as image:
+                self.assertEqual(image.size, (4, 6))
+                self.assertFalse(image.getexif())
+                self.assertNotIn("private-camera", str(image.info))
+            self.assertEqual(client.put(route, content=b"not an image", headers=headers).status_code, 422)
+            self.assertEqual(client.get(f"/api/observations/{obs_id}").json()["image_path"], name)
+            self.assertEqual(client.put(route, content=out.getvalue(), headers={"Content-Type": "image/png"}).status_code, 422)
+            self.assertEqual(client.put(route, content=out.getvalue(), headers={"Content-Type": "image/gif"}).status_code, 415)
+            with patch.object(snapshots, "MAX_PIXELS", 10):
+                self.assertEqual(client.put(route, content=out.getvalue(), headers=headers).status_code, 422)
+            self.assertEqual(client.put(route, content=b"x" * (snapshots.MAX_BYTES + 1), headers=headers).status_code, 413)
+            self.assertEqual(client.put("/api/observations/99999/snapshot", content=out.getvalue(), headers=headers).status_code, 404)
+            self.assertEqual(len(os.listdir(main.SNAPSHOT_DIR)), 1)
+
+            replacement = client.put(route, content=out.getvalue(), headers=headers).json()["image_path"]
+            self.assertNotEqual(name, replacement)
+            self.assertFalse(os.path.exists(os.path.join(main.SNAPSHOT_DIR, name)))
+            # A second record referring to the same image protects it from deletion.
+            second = client.post("/api/observations", json={"object_name": "shared", "image_path": replacement}).json()["id"]
+            self.assertEqual(client.delete(route).json()["image_path"], "")
+            self.assertTrue(os.path.exists(os.path.join(main.SNAPSHOT_DIR, replacement)))
+            self.assertEqual(client.delete(f"/api/observations/{second}").status_code, 204)
+            self.assertFalse(os.path.exists(os.path.join(main.SNAPSHOT_DIR, replacement)))
+            self.assertEqual(client.delete("/api/observations/99999/snapshot").status_code, 404)
+
+    def test_snapshot_legacy_retained_and_failed_database_write_cleans_new_file(self):
+        image = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(image, format="PNG")
+        headers = {"Content-Type": "image/png"}
+        with TestClient(app, base_url="http://localhost") as client:
+            os.makedirs(main.SNAPSHOT_DIR, exist_ok=True)
+            legacy = os.path.join(main.SNAPSHOT_DIR, "legacy.png")
+            with open(legacy, "wb") as f:
+                f.write(image.getvalue())
+            obs_id = client.post("/api/observations", json={"object_name": "old", "image_path": "legacy.png"}).json()["id"]
+            route = f"/api/observations/{obs_id}/snapshot"
+            with patch.object(database, "set_snapshot", side_effect=RuntimeError("failed")):
+                with self.assertRaises(RuntimeError):
+                    client.put(route, content=image.getvalue(), headers=headers)
+            self.assertEqual(os.listdir(main.SNAPSHOT_DIR), ["legacy.png"])
+            self.assertEqual(client.get(f"/api/observations/{obs_id}").json()["image_path"], "legacy.png")
+            self.assertEqual(client.delete(route).status_code, 200)
+            self.assertTrue(os.path.exists(legacy))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
-import { deleteObservation, fetchObservation, updateObservation } from "../api";
+import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
+import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot } from "../api";
+import SnapshotPicker from "../components/SnapshotPicker";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -11,6 +12,7 @@ function confClass(confidence) {
 export default function ObservationDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const routeLocation = useLocation();
   const [obs, setObs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -18,6 +20,10 @@ export default function ObservationDetail() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotValid, setSnapshotValid] = useState(true);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [notice, setNotice] = useState(routeLocation.state?.snapshotError || "");
 
   useEffect(() => {
     let active = true;
@@ -25,6 +31,10 @@ export default function ObservationDetail() {
     setObs(null);
     setError("");
     setEditing(false);
+    setSnapshot(null);
+    setSnapshotValid(true);
+    setRemovePhoto(false);
+    setNotice(routeLocation.state?.snapshotError || "");
     fetchObservation(id)
       .then((value) => { if (active) setObs(value); })
       .catch((err) => { if (active) setError(err.message); })
@@ -38,11 +48,16 @@ export default function ObservationDetail() {
   function startEditing() {
     setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence) });
     setError("");
+    setSnapshot(null);
+    setSnapshotValid(true);
+    setRemovePhoto(false);
+    setNotice("");
     setEditing(true);
   }
 
   async function handleSave(e) {
     e.preventDefault();
+    if (saving || !snapshotValid) return;
     if (!draft.object_name.trim() || !draft.location_hint.trim()) {
       setError("Enter an object name and location.");
       return;
@@ -50,10 +65,18 @@ export default function ObservationDetail() {
     setSaving(true);
     setError("");
     try {
-      const updated = await updateObservation(id, {
+      let updated = await updateObservation(id, {
         object_name: draft.object_name.trim(), location_hint: draft.location_hint.trim(),
         notes: draft.notes.trim(), confidence: Number(draft.confidence),
       });
+      setObs(updated);
+      try {
+        if (snapshot) updated = await uploadSnapshot(id, snapshot);
+        else if (removePhoto) updated = await removeSnapshot(id);
+      } catch (err) {
+        setError(`Text changes were saved, but the snapshot change failed: ${err.message} You can retry or cancel.`);
+        return;
+      }
       setObs(updated);
       setEditing(false);
     } catch (err) {
@@ -110,9 +133,10 @@ export default function ObservationDetail() {
                 <label htmlFor="edit-confidence">Confidence (0 to 1)</label>
                 <input id="edit-confidence" type="number" min="0" max="1" step="0.01" required value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} />
               </div>
+              <SnapshotPicker file={snapshot} onChange={setSnapshot} existingPath={obs.image_path} remove={removePhoto} onRemoveChange={setRemovePhoto} onValidityChange={setSnapshotValid} disabled={saving} />
               {error && <div className="error-message" role="alert">{error}</div>}
               <div className="action-row">
-                <button type="submit" disabled={saving}>{saving ? "Saving..." : "Save changes"}</button>
+                <button type="submit" disabled={saving || !snapshotValid}>{saving ? "Saving..." : "Save changes"}</button>
                 <button type="button" className="secondary-button" disabled={saving} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>
               </div>
             </form>
@@ -174,6 +198,7 @@ export default function ObservationDetail() {
               {obs.bbox.w.toFixed(2)}&times;{obs.bbox.h.toFixed(2)}
             </div>
           )}
+          {notice && <div className="error-message" role="alert">{notice}</div>}
           {error && <div className="error-message" role="alert">{error}</div>}
           <div className="action-row">
           <button className="secondary-button" type="button" onClick={startEditing} disabled={deleting}>Edit observation</button>

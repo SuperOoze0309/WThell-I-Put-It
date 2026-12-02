@@ -227,6 +227,32 @@ def delete_observation(obs_id):
         conn.close()
 
 
+def set_snapshot(obs_id, filename):
+    """Atomically replace a snapshot reference; return old and updated records."""
+    conn = get_connection()
+    try:
+        with conn:
+            old = conn.execute("SELECT * FROM observations WHERE id = ?", (obs_id,)).fetchone()
+            if old is None:
+                return None, None
+            conn.execute(
+                "UPDATE observations SET image_path = ?, bbox_x = NULL, bbox_y = NULL, bbox_w = NULL, bbox_h = NULL WHERE id = ?",
+                (filename, obs_id),
+            )
+            updated = conn.execute("SELECT * FROM observations WHERE id = ?", (obs_id,)).fetchone()
+        return _row_to_obs(old), _row_to_obs(updated)
+    finally:
+        conn.close()
+
+
+def snapshot_referenced(filename):
+    conn = get_connection()
+    try:
+        return conn.execute("SELECT 1 FROM observations WHERE image_path = ? LIMIT 1", (filename,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
 def update_observation(obs_id, data):
     fields = {key: data[key] for key in ("object_name", "location_hint", "notes", "confidence") if key in data}
     conn = get_connection()

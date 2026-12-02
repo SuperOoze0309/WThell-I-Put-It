@@ -7,7 +7,8 @@
 - Decide the privacy-first design principles
 
 ## Phase 1: Local Prototype
-- Accept image input from a local camera or uploaded image
+- [x] Attach a manually selected local photo to an observation
+- [ ] Accept continuous input from a local camera
 - Detect common everyday objects
 - Store observations with timestamp and location note
 - Search recent object history by text query

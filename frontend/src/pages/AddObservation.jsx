@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createObservation } from "../api";
+import { createObservation, uploadSnapshot } from "../api";
+import SnapshotPicker from "../components/SnapshotPicker";
 
 export default function AddObservation() {
   const navigate = useNavigate();
@@ -10,9 +11,12 @@ export default function AddObservation() {
   const [confidence, setConfidence] = useState("0.5");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotValid, setSnapshotValid] = useState(true);
 
   async function submit(e) {
     e.preventDefault();
+    if (saving || !snapshotValid) return;
     if (!name.trim() || !location.trim()) {
       setError("Enter an object name and location.");
       return;
@@ -24,6 +28,14 @@ export default function AddObservation() {
         object_name: name.trim(), location_hint: location.trim(), notes: notes.trim(),
         confidence: Number(confidence), camera_id: "manual_web",
       });
+      if (snapshot) {
+        try {
+          await uploadSnapshot(observation.id, snapshot);
+        } catch (err) {
+          navigate(`/observation/${observation.id}`, { state: { snapshotError: `Your record was saved, but the snapshot could not be saved: ${err.message} Use Edit observation to try again.` } });
+          return;
+        }
+      }
       navigate(`/observation/${observation.id}`);
     } catch (err) {
       setError(err.message);
@@ -53,8 +65,9 @@ export default function AddObservation() {
           <input id="confidence" type="number" min="0" max="1" step="0.01" required aria-describedby="confidence-hint" value={confidence} onChange={(e) => setConfidence(e.target.value)} />
           <span id="confidence-hint" className="field-hint">Your estimate of how confident you are in this observation.</span>
         </div>
+        <SnapshotPicker file={snapshot} onChange={setSnapshot} onValidityChange={setSnapshotValid} disabled={saving} />
         {error && <div className="error-message" role="alert">{error}</div>}
-        <button disabled={saving}>{saving ? "Saving..." : "Save observation"}</button>
+        <button disabled={saving || !snapshotValid}>{saving ? "Saving..." : "Save observation"}</button>
       </form>
     </div>
   );

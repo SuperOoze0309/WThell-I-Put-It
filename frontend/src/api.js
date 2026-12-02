@@ -28,6 +28,10 @@ export const createObservation = (data) => request("/observations", {
 export const updateObservation = (id, data) => request(`/observations/${id}`, {
   method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
 });
+export const uploadSnapshot = (id, file) => request(`/observations/${id}/snapshot`, {
+  method: "PUT", headers: { "Content-Type": file.type }, body: file,
+});
+export const removeSnapshot = (id) => request(`/observations/${id}/snapshot`, { method: "DELETE" });
 export const updateSettings = (data) => request("/settings", {
   method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
 });

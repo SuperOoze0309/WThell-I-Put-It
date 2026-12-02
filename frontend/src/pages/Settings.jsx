@@ -36,7 +36,7 @@ export default function Settings() {
   return (
     <div>
       <h2 className="page-title">Settings</h2>
-      <p className="form-intro">These values are saved for future use. Camera capture, confidence filtering, and automatic data retention are not implemented yet.</p>
+      <p className="form-intro">These values are saved for future use. Automatic camera capture, confidence filtering, and automatic data retention are not implemented yet. You can manually attach a photo to an observation.</p>
 
       <form onSubmit={handleSave} className="settings-form">
         <div className="form-group">

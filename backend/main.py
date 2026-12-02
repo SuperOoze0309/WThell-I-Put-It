@@ -7,11 +7,14 @@ Start:  uvicorn main:app --reload --host 127.0.0.1 --port 8000
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 
 import database
+from local_guard import LocalRequestGuard
+import snapshots
 from models import ObservationCreate, ObservationUpdate, SettingsUpdate
 
 # ---- app setup ----
@@ -34,6 +37,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type"],
 )
+app.add_middleware(LocalRequestGuard)
 
 
 # ---- observations ----
@@ -62,13 +66,14 @@ def get_observation(obs_id: int):
 
 @app.post("/api/observations")
 def create_observation(body: ObservationCreate):
-    obs = database.add_observation(body.model_dump())
+    with snapshots.lock:
+        obs = database.add_observation(body.model_dump())
     return obs
 
 
 @app.delete("/api/observations/{obs_id}", status_code=204)
 def delete_observation(obs_id: int):
-    if not database.delete_observation(obs_id):
+    if not snapshots.delete_observation(SNAPSHOT_DIR, obs_id):
         raise HTTPException(status_code=404, detail="Observation not found")
 
 
@@ -101,11 +106,44 @@ def update_settings(body: SettingsUpdate):
 
 # ---- snapshots ----
 
+@app.put("/api/observations/{obs_id}/snapshot")
+async def upload_snapshot(obs_id: int, request: Request):
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in snapshots.FORMATS:
+        raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) < 0 or int(content_length) > snapshots.MAX_BYTES:
+                raise HTTPException(status_code=413, detail="Image exceeds the 8 MiB limit.")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid content length.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > snapshots.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds the 8 MiB limit.")
+        data.extend(chunk)
+    try:
+        obs = await run_in_threadpool(snapshots.replace, SNAPSHOT_DIR, obs_id, bytes(data), content_type)
+    except snapshots.InvalidSnapshot as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if obs is None:
+        raise HTTPException(status_code=404, detail="Observation not found")
+    return obs
+
+
+@app.delete("/api/observations/{obs_id}/snapshot")
+def delete_snapshot(obs_id: int):
+    obs = snapshots.detach(SNAPSHOT_DIR, obs_id)
+    if obs is None:
+        raise HTTPException(status_code=404, detail="Observation not found")
+    return obs
+
 @app.get("/api/snapshots/{filename}")
 def get_snapshot(filename: str):
     if filename in (".", "..") or os.path.basename(filename) != filename:
         raise HTTPException(status_code=404, detail="Snapshot not found")
     filepath = os.path.join(SNAPSHOT_DIR, filename)
-    if not os.path.isfile(filepath):
+    if os.path.islink(filepath) or not os.path.isfile(filepath):
         raise HTTPException(status_code=404, detail="Snapshot not found")
     return FileResponse(filepath)

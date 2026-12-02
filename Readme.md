@@ -20,9 +20,9 @@ This project was inspired by someone close to me who has a remarkable talent for
 
 这个项目的灵感来自我身边一个很擅长让日常物品“临时消失”的人。
 
-The idea is to build a small local memory layer for the physical world. It does not need to be a super-intelligent AI assistant. The current prototype records observations manually; camera input and object recognition are future goals.
+The idea is to build a small local memory layer for the physical world. It does not need to be a super-intelligent AI assistant. The current prototype records observations manually and can attach a photo; automatic camera monitoring and object recognition are future goals.
 
-这个项目想给现实世界加一层本地记忆。它不一定需要一个特别聪明的大模型。目前的原型需要手动记录，摄像头输入和物体识别是未来的目标。
+这个项目想给现实世界加一层本地记忆。它不一定需要一个特别聪明的大模型。目前的原型需要手动记录，可以附加照片；自动摄像头监测和物体识别是未来的目标。
 
 My cats definitely cannot remember where things are. So maybe a small local system should.
 
@@ -152,12 +152,12 @@ npm run dev
 
 The GUI includes:
 - **Dashboard** — recent observations with stats bar
-- **Add** — manually record an object, location and optional notes
+- **Add** — manually record an object, location, optional notes and a photo
 - **Search** — query objects by name
-- **Detail view** — inspect, edit or delete an observation
+- **Detail view** — inspect, edit or delete an observation and its photo
 - **Settings** — saved placeholders for future camera, confidence and retention features; changing them does not operate a camera, filter observations, or delete old data
 
-Data is stored locally in `backend/memory.db`. The CLI and web interface share it; keep the database and its SQLite sidecar files private. Deleting an observation removes its database record, not any associated snapshot file. The current prototype does not capture or recognize images automatically. See [privacy](docs/privacy.md) for the present limits.
+Data is stored locally in `backend/memory.db`. The CLI and web interface share it; keep the database and its SQLite sidecar files private. Photos are stored in `backend/storage/snapshots/`, not uploaded to a cloud service. Choose a JPEG, PNG or WebP up to 8 MiB and 20 megapixels; supported mobile browsers may offer a camera when you choose “Take photo”. The app re-encodes photos without source metadata and corrects EXIF orientation. It does not continuously capture or recognize images. See [privacy](docs/privacy.md) for storage and deletion details.
 
 ### Run backend tests
 
@@ -199,7 +199,7 @@ Possible MVP:
 See [docs/roadmap.md](docs/roadmap.md) for the full plan. The short summary:
 
 - **Phase 0** (now): Concept, README, CLI demo, web GUI, example data.
-- **Phase 1**: Local prototype with real image input.
+- **Phase 1**: Manual local photo input; automatic image detection is still planned.
 - **Phase 2**: Object timeline, snapshot capture, polish the web UI.
 - **Phase 3**: Multi-camera support, better tracking, manual correction.
 - **Phase 4**: Open source polish, installation guide, Tauri/Electron packaging.
