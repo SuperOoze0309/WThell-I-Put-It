@@ -190,6 +190,18 @@ Send `observed_at` as an ISO 8601 calendar date and time with an offset. The API
 
 Both creation endpoints accept `Idempotency-Key`. Generate a random UUID for each new observation and keep it for retries of the same metadata and image bytes. The same key and request return the existing record, even after the service restarts. A key reused with different content returns HTTP 409. Retrying a request for a deleted record returns HTTP 410. The web form keeps the key for retries with the same fields and selected file while the form stays open. After a reload or a change to the form, check the records list for any previous submission before saving again.
 
+### Simulated camera adapter / 模拟摄像头适配器
+
+With the backend running on `127.0.0.1:8000`, run this from the project root. It generates one color-bar image and saves it as an observation. Use an empty `WHERE_DATA_DIR` on the backend if you want to keep test records separate.
+
+```bash
+python -m camera_adapter --object-name "simulated object" --location "test desk" --camera-id "simulated-camera"
+```
+
+The adapter uses Python's standard library and sends the image to the local backend. It captures once and reuses the same image, UTC observation time and request ID on retries. The defaults are four attempts and a ten-second socket timeout. Use `--url` for a different loopback port and `--attempts`, `--timeout` or `--retry-delay` to tune a test. Success prints the saved record as JSON. Retry messages print to stderr. If all attempts fail, the command exits with an error and gives the request ID. Check the records before starting a new run because a new run creates a new capture.
+
+Future device sources can implement `Source.capture()` in [camera_adapter/sources.py](camera_adapter/sources.py) and use the same uploader.
+
 ### Run backend tests
 
 From the project root, with the virtual environment active:
