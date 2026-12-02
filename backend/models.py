@@ -2,6 +2,22 @@
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing import Literal, Optional
+from datetime import datetime, timezone
+
+
+def normalize_observed_at(value):
+    """Accept only an ISO 8601 string with a timezone; store a UTC string."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 64:
+        raise ValueError("Observed time must be an ISO 8601 string with a timezone")
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("Observed time must include a timezone")
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError):
+        raise ValueError("Observed time must be a valid ISO 8601 string with a timezone") from None
 
 
 class Bbox(BaseModel):
@@ -25,6 +41,7 @@ class Observation(BaseModel):
     camera_id: str = "manual_cli"
     confidence: float = 0.5
     timestamp: Optional[str] = None
+    observed_at: Optional[str] = None
     image_path: str = ""
     bbox: Optional[Bbox] = None
     status: str = "observed"
@@ -41,6 +58,12 @@ class ObservationCreate(BaseModel):
     bbox: Optional[Bbox] = None
     status: Literal["observed", "uncertain", "missing"] = "observed"
     notes: str = Field(default="", max_length=4000)
+    observed_at: Optional[str] = None
+
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def validate_observed_at(cls, value):
+        return normalize_observed_at(value)
 
     @field_validator("object_name", mode="before")
     @classmethod
@@ -56,11 +79,17 @@ class SettingsUpdate(BaseModel):
 
 class ObservationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # Defaults permit omitted fields; explicit null is invalid for stored values.
+    # Defaults permit omitted fields; observed_at may also be explicitly cleared.
     object_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
     location_hint: Optional[str] = Field(default=None, max_length=1000)
     notes: Optional[str] = Field(default=None, max_length=4000)
     confidence: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    observed_at: Optional[str] = None
+
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def validate_observed_at(cls, value):
+        return normalize_observed_at(value)
 
     @field_validator("object_name", "location_hint", "notes", "confidence", mode="before")
     @classmethod

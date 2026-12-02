@@ -74,7 +74,7 @@ Output:
   notes: near the black backpack
 ```
 
-Each observation stores: `object_name`, `object_type`, `location_hint`, `camera_id`, `confidence`, `timestamp`, `image_path`, `bbox`, `status`, `notes`. See `examples/sample_memory.json` for the full 10-record demo set.
+Each observation has a save time (`timestamp`) and may have a separate time when the item was seen (`observed_at`). See `examples/sample_memory.json` for example names, locations and other fields.
 
 ## Local-First / 本地优先
 
@@ -152,15 +152,29 @@ npm run dev
 
 For local use on a slower device, run `npm run build` once in `frontend`, then use `npm run preview`. The preview serves prebuilt assets. Keep the backend running at `127.0.0.1:8000`, open `http://127.0.0.1:5173` on that same device, and rebuild after updating the code. The GitHub repository hosts the source code. The local URL refers to the device running your browser.
 
+You can also run the built web interface and API from one Python process. With backend dependencies installed, run these commands from the project root and open `http://127.0.0.1:8000`. This mode only needs Node.js to install and build the web assets.
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ../backend
+python -m uvicorn local_app:create_local_app --factory --host 127.0.0.1 --port 8000
+```
+
 The GUI includes:
 - **Dashboard** — recent observations with stats bar
-- **Add** — manually record an object, location, optional notes and a photo
+- **Add** — manually record an object, location, optional observation time, notes and a photo
 - **Search** — query objects by name
 - **Detail view** — inspect, edit or delete an observation, view a lightweight photo preview, or open the full-resolution photo
 - **Image recognition** — separate extension points for object detection and OCR; no recognition model is included or enabled by default
 - **Settings** — saved placeholders for future camera, confidence and retention features; changing them does not operate a camera, filter observations, or delete old data
 
 Data is stored locally in `backend/memory.db`. The CLI and web interface share it; keep the database and its SQLite sidecar files private. Photos are stored in `backend/storage/snapshots/`, not uploaded to a cloud service. Choose a JPEG, PNG or WebP up to 8 MiB and 20 megapixels; supported mobile browsers may offer a camera when you choose “Take photo”. The app re-encodes photos without source metadata and corrects EXIF orientation. It does not continuously capture or recognize images. See [privacy](docs/privacy.md) for storage and deletion details.
+
+Set `WHERE_DATA_DIR` to an absolute local directory outside the repository to store `memory.db` and `storage/snapshots/` together there. Set the same value before starting the API and before running CLI commands. The default is still the `backend` directory. A new directory starts with an empty database; any existing data remains at its previous location.
+
+Camera adapters can use `POST /api/observations` with `camera_id` and `observed_at`, then attach the image with `PUT /api/observations/{id}/snapshot`. Send `observed_at` as an ISO 8601 date and time with an offset, such as `2026-12-01T15:30:00-08:00`. The API stores it in UTC. Pass `null` to clear it on an update. The timeline still uses the original save time for sorting.
 
 ### Run backend tests
 

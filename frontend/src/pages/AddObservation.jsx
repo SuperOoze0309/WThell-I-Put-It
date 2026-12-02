@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createObservation, uploadSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
+import { observedTimeToUtc } from "../observedTime";
 
 export default function AddObservation() {
   const navigate = useNavigate();
@@ -9,6 +10,7 @@ export default function AddObservation() {
   const [location, setLocation] = useState("");
   const [notes, setNotes] = useState("");
   const [confidence, setConfidence] = useState("0.5");
+  const [observedAt, setObservedAt] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState(null);
@@ -21,12 +23,15 @@ export default function AddObservation() {
       setError("Enter an object name and location.");
       return;
     }
+    let observedUtc;
+    try { observedUtc = observedTimeToUtc(observedAt); }
+    catch (err) { setError(err.message); return; }
     setError("");
     setSaving(true);
     try {
       const observation = await createObservation({
         object_name: name.trim(), location_hint: location.trim(), notes: notes.trim(),
-        confidence: Number(confidence), camera_id: "manual_web",
+        confidence: Number(confidence), camera_id: "manual_web", observed_at: observedUtc,
       });
       if (snapshot) {
         try {
@@ -46,7 +51,7 @@ export default function AddObservation() {
   return (
     <div>
       <h2 className="page-title">Add an observation</h2>
-      <p className="form-intro">Record where you saw an item. The time saved is when you create this record.</p>
+      <p className="form-intro">Record where you saw an item. The recording time is saved automatically.</p>
       <form onSubmit={submit} className="settings-form">
         <div className="form-group">
           <label htmlFor="object-name">Object name</label>
@@ -64,6 +69,11 @@ export default function AddObservation() {
           <label htmlFor="confidence">Confidence (0 to 1)</label>
           <input id="confidence" type="number" min="0" max="1" step="0.01" required aria-describedby="confidence-hint" value={confidence} onChange={(e) => setConfidence(e.target.value)} />
           <span id="confidence-hint" className="field-hint">Your estimate of how confident you are in this observation.</span>
+        </div>
+        <div className="form-group">
+          <label htmlFor="observed-at">When did you see it? (optional)</label>
+          <input id="observed-at" type="datetime-local" step="0.001" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} aria-describedby="observed-at-hint" />
+          <span id="observed-at-hint" className="field-hint">Uses this device's local time zone. Leave blank if you are unsure.</span>
         </div>
         <SnapshotPicker file={snapshot} onChange={setSnapshot} onValidityChange={setSnapshotValid} disabled={saving} />
         {error && <div className="error-message" role="alert">{error}</div>}

@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { deleteObservation, fetchObservation, updateObservation, uploadSnapshot, removeSnapshot, snapshotUrl } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import RecognitionPanel from "../components/RecognitionPanel";
+import { displayObservedTime, observedTimeForInput, observedTimeToUtc } from "../observedTime";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -49,7 +50,8 @@ export default function ObservationDetail() {
   if (!obs) return <div className="error-message" role="alert">{error || "Observation not found."}</div>;
 
   function startEditing() {
-    setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence) });
+    const observedAt = observedTimeForInput(obs.observed_at);
+    setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence), observedAt, originalObservedAt: observedAt });
     setError("");
     setSnapshot(null);
     setSnapshotValid(true);
@@ -65,13 +67,18 @@ export default function ObservationDetail() {
       setError("Enter an object name and location.");
       return;
     }
+    const changes = {
+      object_name: draft.object_name.trim(), location_hint: draft.location_hint.trim(),
+      notes: draft.notes.trim(), confidence: Number(draft.confidence),
+    };
+    if (draft.observedAt !== draft.originalObservedAt) {
+      try { changes.observed_at = observedTimeToUtc(draft.observedAt); }
+      catch (err) { setError(err.message); return; }
+    }
     setSaving(true);
     setError("");
     try {
-      let updated = await updateObservation(id, {
-        object_name: draft.object_name.trim(), location_hint: draft.location_hint.trim(),
-        notes: draft.notes.trim(), confidence: Number(draft.confidence),
-      });
+      let updated = await updateObservation(id, changes);
       setObs(updated);
       try {
         if (snapshot) updated = await uploadSnapshot(id, snapshot);
@@ -137,6 +144,11 @@ export default function ObservationDetail() {
                 <label htmlFor="edit-confidence">Confidence (0 to 1)</label>
                 <input id="edit-confidence" type="number" min="0" max="1" step="0.01" required value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} />
               </div>
+              <div className="form-group">
+                <label htmlFor="edit-observed-at">When did you see it? (optional)</label>
+                <input id="edit-observed-at" type="datetime-local" step="0.001" value={draft.observedAt} onChange={(e) => setDraft({ ...draft, observedAt: e.target.value })} aria-describedby="edit-observed-at-hint" />
+                <span id="edit-observed-at-hint" className="field-hint">Uses this device's local time zone. Clear it if the time is unknown.</span>
+              </div>
               <SnapshotPicker file={snapshot} onChange={setSnapshot} existingPath={obs.image_path} remove={removePhoto} onRemoveChange={setRemovePhoto} onValidityChange={setSnapshotValid} disabled={saving} />
               {error && <div className="error-message" role="alert">{error}</div>}
               <div className="action-row">
@@ -156,6 +168,7 @@ export default function ObservationDetail() {
           </div>
 
           <div className="card-meta" style={{ marginTop: "0.3rem" }}>
+            <span>Observed (local time): {displayObservedTime(obs.observed_at)}</span>
             <span>Recorded: {obs.timestamp}</span>
             <span>Camera: {obs.camera_id}</span>
           </div>

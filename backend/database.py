@@ -3,9 +3,10 @@
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memory.db")
+from runtime_paths import DB_PATH
 
 # Path to JSON demo data for import
 _JSON_PATH = os.path.join(
@@ -15,10 +16,26 @@ _JSON_PATH = os.path.join(
 
 
 def get_connection():
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+    try:
+        conn.row_factory = sqlite3.Row
+        # Switching a pre-existing DB to WAL can report SQLITE_BUSY immediately
+        # while another process is doing the same; SQLite's busy timeout alone
+        # does not always cover this pragma.
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                return conn
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", None)
+                if code is None or (code & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.05)
+    except BaseException:
+        conn.close()
+        raise
 
 
 def _row_to_obs(row):
@@ -44,6 +61,15 @@ def _row_to_obs(row):
 def init_db(migrate_json=False):
     """Create tables and optionally import demo data."""
     conn = get_connection()
+    try:
+        _init_db_schema(conn)
+    finally:
+        conn.close()
+    if migrate_json:
+        return import_demo_data()
+
+
+def _init_db_schema(conn):
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS observations (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,6 +79,7 @@ def init_db(migrate_json=False):
             camera_id     TEXT    DEFAULT 'manual_cli',
             confidence    REAL    NOT NULL,
             timestamp     TEXT    NOT NULL,
+            observed_at   TEXT,
             image_path    TEXT    DEFAULT '',
             bbox_x        REAL,
             bbox_y        REAL,
@@ -76,6 +103,13 @@ def init_db(migrate_json=False):
             ON observations (timestamp DESC, id DESC);
     """)
 
+    # Serialize schema inspection and ALTER across simultaneous app startups.
+    # Existing timestamps and rows are deliberately not backfilled.
+    conn.execute("BEGIN IMMEDIATE")
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(observations)")}
+    if "observed_at" not in columns:
+        conn.execute("ALTER TABLE observations ADD COLUMN observed_at TEXT")
+
     # seed default settings if empty
     existing = conn.execute("SELECT COUNT(*) FROM settings").fetchone()[0]
     if existing == 0:
@@ -89,9 +123,6 @@ def init_db(migrate_json=False):
         )
 
     conn.commit()
-    conn.close()
-    if migrate_json:
-        return import_demo_data()
 
 
 def import_demo_data():
@@ -193,8 +224,8 @@ def add_observation(data: dict):
     conn.execute(
         """INSERT INTO observations
            (object_name, object_type, location_hint, camera_id, confidence,
-            timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes, observed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             data["object_name"],
             data.get("object_type", "unknown"),
@@ -209,6 +240,7 @@ def add_observation(data: dict):
             bbox["h"] if bbox else None,
             data.get("status", "observed"),
             data.get("notes", ""),
+            data.get("observed_at"),
         ),
     )
     conn.commit()
@@ -254,7 +286,7 @@ def snapshot_referenced(filename):
 
 
 def update_observation(obs_id, data):
-    fields = {key: data[key] for key in ("object_name", "location_hint", "notes", "confidence") if key in data}
+    fields = {key: data[key] for key in ("object_name", "location_hint", "notes", "confidence", "observed_at") if key in data}
     conn = get_connection()
     try:
         with conn:
