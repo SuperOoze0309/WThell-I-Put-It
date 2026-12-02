@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchObservations, fetchStats } from "../api";
 import ObservationCard from "../components/ObservationCard";
 import { Link } from "react-router-dom";
@@ -9,40 +9,74 @@ export default function Dashboard() {
   const [obs, setObs] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [recordError, setRecordError] = useState("");
+  const [statsError, setStatsError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const mounted = useRef(false);
+  const recordsRequest = useRef(0);
+  const statsRequest = useRef(0);
+
+  async function loadRecords() {
+    const request = ++recordsRequest.current;
+    setLoading(true);
+    setRecordError("");
+    try {
+      const data = await fetchObservations(PAGE_SIZE + 1, 0);
+      if (mounted.current && recordsRequest.current === request) {
+        setObs(data.slice(0, PAGE_SIZE));
+        setHasMore(data.length > PAGE_SIZE);
+      }
+    } catch (err) {
+      if (mounted.current && recordsRequest.current === request) setRecordError(err.message);
+    } finally {
+      if (mounted.current && recordsRequest.current === request) setLoading(false);
+    }
+  }
+
+  async function loadStats() {
+    const request = ++statsRequest.current;
+    setLoadingStats(true);
+    setStatsError("");
+    try {
+      const data = await fetchStats();
+      if (mounted.current && statsRequest.current === request) setStats(data);
+    } catch (err) {
+      if (mounted.current && statsRequest.current === request) setStatsError(err.message);
+    } finally {
+      if (mounted.current && statsRequest.current === request) setLoadingStats(false);
+    }
+  }
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
-    Promise.all([fetchObservations(PAGE_SIZE, 0), fetchStats()])
-      .then(([observations, s]) => {
-        if (!active) return;
-        setObs(observations);
-        setStats(s);
-      })
-      .catch((err) => { if (active) setError(err.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    mounted.current = true;
+    loadRecords();
+    loadStats();
+    return () => {
+      mounted.current = false;
+      recordsRequest.current++;
+      statsRequest.current++;
+    };
   }, []);
 
   async function loadMore() {
     if (loadingMore) return;
+    const request = ++recordsRequest.current;
     setLoadingMore(true);
-    setError("");
+    setRecordError("");
     try {
-      const more = await fetchObservations(PAGE_SIZE, obs.length);
-      setObs((current) => [...current, ...more]);
+      const data = await fetchObservations(PAGE_SIZE + 1, obs.length);
+      if (mounted.current && recordsRequest.current === request) {
+        setObs((current) => [...current, ...data.slice(0, PAGE_SIZE)]);
+        setHasMore(data.length > PAGE_SIZE);
+      }
     } catch (err) {
-      setError(err.message);
+      if (mounted.current && recordsRequest.current === request) setRecordError(err.message);
     } finally {
-      setLoadingMore(false);
+      if (mounted.current && recordsRequest.current === request) setLoadingMore(false);
     }
   }
-
-  if (loading) return <div className="loading">Loading...</div>;
-  if (error && !stats) return <div className="error-message" role="alert">{error}</div>;
 
   return (
     <div>
@@ -64,24 +98,26 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      {loadingStats && !stats && <p className="field-hint" role="status">Loading statistics...</p>}
+      {statsError && <div className="error-message" role="alert">Statistics unavailable: {statsError} <button type="button" className="secondary-button" onClick={loadStats} disabled={loadingStats}>Retry statistics</button></div>}
 
-      {obs.length === 0 ? (
+      {loading ? <div className="loading">Loading observations...</div> : recordError && obs.length === 0 ? (
+        <div className="error-message" role="alert">Could not load observations: {recordError} <button type="button" className="secondary-button" onClick={loadRecords}>Retry observations</button></div>
+      ) : obs.length === 0 ? (
         <div className="empty-state">
           <h3>No observations yet</h3>
           <p><Link to="/add">Add an observation</Link> to start remembering where things are.</p>
         </div>
       ) : (
         <div className="card-grid">
-          {obs.map((o) => (
-            <ObservationCard key={o.id} observation={o} />
-          ))}
+          {obs.map((o) => <ObservationCard key={o.id} observation={o} />)}
         </div>
       )}
-      {error && <div className="error-message" role="alert">{error}</div>}
-      {stats && obs.length < stats.total && (
+      {recordError && obs.length > 0 && <div className="error-message" role="alert">Could not load more observations: {recordError}</div>}
+      {!loading && hasMore && obs.length > 0 && (
         <div className="pagination">
-          <button type="button" className="secondary-button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading..." : "Load more"}</button>
-          <span>Showing {obs.length} of {stats.total}</span>
+          <button type="button" className="secondary-button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading..." : recordError ? "Retry loading more" : "Load more"}</button>
+          <span>Showing {obs.length} observations</span>
         </div>
       )}
     </div>

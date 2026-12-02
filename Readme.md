@@ -147,8 +147,10 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8000
 cd ../frontend
 npm run dev
 
-# 6. Open http://localhost:5173 in your browser
+# 6. Open http://127.0.0.1:5173 in your browser
 ```
+
+For local use on a slower device, run `npm run build` once in `frontend`, then use `npm run preview`. The preview serves prebuilt assets. Keep the backend running at `127.0.0.1:8000`, open `http://127.0.0.1:5173` on that same device, and rebuild after updating the code. The GitHub repository hosts the source code. The local URL refers to the device running your browser.
 
 The GUI includes:
 - **Dashboard** — recent observations with stats bar
