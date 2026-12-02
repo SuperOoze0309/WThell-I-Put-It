@@ -202,6 +202,23 @@ The adapter uses Python's standard library and sends the image to the local back
 
 Future device sources can implement `Source.capture()` in [camera_adapter/sources.py](camera_adapter/sources.py) and use the same uploader.
 
+For scheduled capture, run this from the project root. It takes three simulated frames, five seconds apart, and waits for their uploads. Omit `--count` to keep capturing until you press Ctrl+C.
+
+```bash
+python -m camera_adapter --interval 5 --count 3
+```
+
+Each scheduled frame is saved to a local SQLite queue before upload. If the backend is offline, the queue retains the image, timestamp and request ID. The running adapter retries in the background and removes a frame from the queue after the backend confirms the record. If you stop the adapter, use the same queue and backend URL to resume delivery without capturing new frames.
+
+```bash
+python -m camera_adapter --queue-status
+python -m camera_adapter --drain
+```
+
+The default queue is `backend/storage/camera-queue.sqlite3`, or `storage/camera-queue.sqlite3` inside `WHERE_DATA_DIR`. Set `--queue` to choose a separate file and use the same file for capture and recovery. A queue belongs to one loopback backend URL. Keep the same backend database when restarting it because that database keeps the request IDs used to prevent duplicates.
+
+A full queue pauses new captures. New queues default to 1,000 entries and 64 MiB of queued content. Set `--queue-max-items` and `--queue-max-bytes` when creating a queue to use different limits. Permanently rejected entries stay in the queue. After fixing the cause, use `python -m camera_adapter --drain --retry-failed` to explicitly retry them.
+
 ### Run backend tests
 
 From the project root, with the virtual environment active:

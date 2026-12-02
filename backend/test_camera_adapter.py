@@ -63,8 +63,11 @@ class CameraAdapterTests(unittest.TestCase):
                     headers={"Content-Type": content_type, "Idempotency-Key": key},
                 )
                 forwarded_statuses.append(response.status_code)
-                if first and mode == "after_commit":
+                if first and mode in ("after_commit", "after_commit_remove_photo"):
                     assert response.status_code == 201
+                    if mode == "after_commit_remove_photo":
+                        obs_id = response.json()["id"]
+                        assert app.delete(f"/api/observations/{obs_id}/snapshot").status_code == 200
                     self.close_connection = True
                     self.connection.shutdown(socket.SHUT_RDWR)
                     return
@@ -125,6 +128,18 @@ class CameraAdapterTests(unittest.TestCase):
 
     def test_response_lost_after_commit_then_retry(self):
         self.run_retry_case("after_commit")
+
+    def test_retry_confirms_record_after_its_photo_was_removed(self):
+        capture = SimulatedSource().capture()
+        with self.fault_server("after_commit_remove_photo") as (url, attempts, statuses):
+            result = save_capture(url, {"object_name": "synthetic"}, capture.image,
+                                  capture.content_type, capture.request_id,
+                                  attempts=2, timeout=2, retry_delay=0)
+        self.assertEqual(statuses, [201, 201])
+        self.assertEqual(attempts[0], attempts[1])
+        self.assertEqual(result["image_path"], "")
+        self.assertEqual(database.get_stats()["total"], 1)
+        self.assertEqual(list(self.image_dir.iterdir()), [])
 
     def test_permanent_error_is_not_retried(self):
         capture = SimulatedSource().capture()

@@ -36,7 +36,8 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _target(base_url):
+def canonical_base_url(base_url):
+    """Validate the local destination and canonicalize its loopback alias."""
     try:
         parsed = urlsplit(base_url)
         port = parsed.port
@@ -50,7 +51,7 @@ def _target(base_url):
         raise ValueError("Use a local HTTP URL with an explicit port, such as http://127.0.0.1:8000.")
     # Resolve neither hostname nor proxy: even a modified hosts file cannot
     # redirect a camera image to a non-loopback destination.
-    return f"http://127.0.0.1:{port}/api/observations/with-snapshot"
+    return f"http://127.0.0.1:{port}"
 
 
 def _image_matches(image, content_type):
@@ -95,9 +96,10 @@ def _read_result(response):
     def reject_constant(_):
         raise ValueError("Invalid JSON number")
     result = json.loads(raw, parse_constant=reject_constant)
+    # A replay returns the current record, whose photo may have been removed.
     if (not isinstance(result, dict) or type(result.get("id")) is not int or result["id"] <= 0
             or not isinstance(result.get("object_name"), str) or not result["object_name"].strip()
-            or not isinstance(result.get("image_path"), str) or not result["image_path"]
+            or not isinstance(result.get("image_path"), str)
             or len(result["image_path"]) > 255 or result["image_path"] in (".", "..")
             or any(char in result["image_path"] for char in "/\\:\x00")):
         raise ValueError("Invalid observation response")
@@ -116,7 +118,7 @@ def save_capture(base_url: str, observation: dict, image: bytes, content_type: s
     if safe_key is None:
         raise UploadError("Request ID must be 1–128 ASCII letters, digits, or _ . : -.")
     try:
-        url = _target(base_url)
+        url = canonical_base_url(base_url) + "/api/observations/with-snapshot"
         if not isinstance(observation, dict):
             raise ValueError("Observation must be a JSON object.")
         if not isinstance(image, bytes) or not 0 < len(image) <= MAX_IMAGE_BYTES:
@@ -151,7 +153,7 @@ def save_capture(base_url: str, observation: dict, image: bytes, content_type: s
         except HTTPError as exc:
             code = exc.code
             exc.close()
-            is_retryable = 500 <= code <= 599
+            is_retryable = code in (408, 429) or 500 <= code <= 599
             last = UploadError(f"Local service returned HTTP {code}.", request_id=safe_key,
                                status_code=code, retryable=is_retryable)
         except (URLError, OSError, socket.timeout, http.client.HTTPException, ValueError, UnicodeError, RecursionError):
