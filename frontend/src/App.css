@@ -276,10 +276,18 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 }
 .file-button:focus-within { outline: 2px solid #bcb3ff; outline-offset: 3px; }
 .file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.device-camera-picker { display: none; }
+@media (pointer: coarse) { .device-camera-picker { display: inline-flex; } }
 .snapshot-preview { max-width: 100%; max-height: 280px; object-fit: contain; align-self: flex-start; border-radius: var(--radius); }
 .snapshot-error { color: #ffc6c6; font-size: 0.85rem; }
 .snapshot-remove { display: flex; align-items: center; gap: 0.5rem; }
 .snapshot-remove input { accent-color: var(--accent); }
+.camera-capture { display: grid; gap: 0.75rem; padding: 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.camera-preview { display: block; width: 100%; max-height: 270px; object-fit: contain; background: var(--bg); border-radius: var(--radius); }
+.camera-preview[hidden] { display: none; }
+.camera-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.camera-status { color: var(--muted); }
+.camera-error { color: #ffc6c6; }
 .error-message {
   color: #ffc6c6;
   background: rgba(248, 113, 113, 0.1);
@@ -325,6 +333,7 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
   border: 1px solid var(--border);
   color: var(--text);
 }
+.settings-form .snapshot-actions > .secondary-button, .settings-form .camera-actions > .secondary-button { margin-top: 0; }
 .settings-form button:disabled { cursor: not-allowed; }
 
 .save-msg { font-size: 0.85rem; color: var(--green); }

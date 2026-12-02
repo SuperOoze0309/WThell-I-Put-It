@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { createObservation, uploadSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import ObservedTimeInput from "../components/ObservedTimeInput";
-import { observedTimeToUtc } from "../observedTime";
+import { observedTimeForInput, observedTimeToUtc } from "../observedTime";
 
 export default function AddObservation() {
   const navigate = useNavigate();
@@ -17,6 +17,14 @@ export default function AddObservation() {
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState(null);
   const [snapshotValid, setSnapshotValid] = useState(true);
+
+  function changeSnapshot(file, capturedAt) {
+    setSnapshot(file);
+    if (capturedAt && !observedAt) {
+      setObservedAt(observedTimeForInput(capturedAt));
+      setObservedOffset(capturedAt.getTimezoneOffset());
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -73,7 +81,7 @@ export default function AddObservation() {
           <span id="confidence-hint" className="field-hint">Your estimate of how confident you are in this observation.</span>
         </div>
         <ObservedTimeInput id="observed-at" value={observedAt} onChange={setObservedAt} offset={observedOffset} onOffsetChange={setObservedOffset} hint="Uses this device's local time zone. Leave blank if you are unsure." />
-        <SnapshotPicker file={snapshot} onChange={setSnapshot} onValidityChange={setSnapshotValid} disabled={saving} />
+        <SnapshotPicker file={snapshot} onChange={changeSnapshot} onValidityChange={setSnapshotValid} disabled={saving} />
         {error && <div className="error-message" role="alert">{error}</div>}
         <button disabled={saving || !snapshotValid}>{saving ? "Saving..." : "Save observation"}</button>
       </form>

@@ -8,6 +8,7 @@
 
 ## Phase 1: Local Prototype
 - [x] Attach a manually selected local photo to an observation
+- [x] Take a single photo from the browser camera preview
 - [ ] Accept continuous input from a local camera
 - Detect common everyday objects
 - Store observations with timestamp and location note
