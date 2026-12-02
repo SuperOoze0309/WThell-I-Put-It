@@ -6,6 +6,7 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+.venv/
 
 # frontend
 frontend/node_modules/
@@ -13,7 +14,6 @@ frontend/dist/
 
 # backend
 backend/memory.db
-backend/storage/snapshots/*.jpg
-backend/storage/snapshots/*.png
-backend/storage/snapshots/*.jpeg
+backend/memory.db-*
+backend/storage/
 backend/__pycache__/

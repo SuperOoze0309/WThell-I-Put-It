@@ -1,37 +1,33 @@
 const BASE = "/api";
 
-async function request(path) {
-  const res = await fetch(`${BASE}${path}`);
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+async function request(path, options) {
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, options);
+  } catch {
+    throw new Error("Could not reach the local service. Make sure the backend is running.");
+  }
+  if (!res.ok) {
+    let detail;
+    try { detail = (await res.json()).detail; } catch { /* non-JSON error */ }
+    throw new Error(typeof detail === "string" ? detail : `Service error (${res.status}).`);
+  }
+  if (res.status === 204) return null;
   return res.json();
 }
 
-export function fetchObservations(limit = 20, offset = 0) {
-  return request(`/observations?limit=${limit}&offset=${offset}`);
-}
-
-export function searchObservations(query) {
-  return request(`/observations/search?q=${encodeURIComponent(query)}`);
-}
-
-export function fetchObservation(id) {
-  return request(`/observations/${id}`);
-}
-
-export function fetchStats() {
-  return request("/stats");
-}
-
-export function fetchSettings() {
-  return request("/settings");
-}
-
-export async function updateSettings(data) {
-  const res = await fetch(`${BASE}/settings`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  return res.json();
-}
+export const fetchObservations = (limit = 20, offset = 0) => request(`/observations?limit=${limit}&offset=${offset}`);
+export const searchObservations = (query, limit = 50, offset = 0) => request(`/observations/search?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`);
+export const fetchObservation = (id) => request(`/observations/${id}`);
+export const fetchStats = () => request("/stats");
+export const fetchSettings = () => request("/settings");
+export const deleteObservation = (id) => request(`/observations/${id}`, { method: "DELETE" });
+export const createObservation = (data) => request("/observations", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+});
+export const updateObservation = (id, data) => request(`/observations/${id}`, {
+  method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+});
+export const updateSettings = (data) => request("/settings", {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+});

@@ -1,10 +1,10 @@
-# WTHELL I F**KING PUT IT
-# 我TM放哪去了
+# Where？？？ / 我TM放哪去了
 
 A local-first object memory system for finding misplaced everyday items.  
 一个本地优先的物品记忆系统，用来帮人找回那些"刚刚还在这儿"的日常物品。
 
-**Super Ooze Lab records where your stuff was, so you can ask where it went.**  
+**Where？？？ records where your stuff was, so you can ask where it went.**
+
 **一个帮你记住东西放哪了的本地记忆层。**
 
 > What if the answer wasn't a smarter AI, just a better memory?  
@@ -20,9 +20,9 @@ This project was inspired by someone close to me who has a remarkable talent for
 
 这个项目的灵感来自我身边一个很擅长让日常物品“临时消失”的人。
 
-The idea is to build a small local memory layer for the physical world. It does not need to be a super-intelligent AI assistant. In the earliest version, it may only need mature object recognition, timestamps, location zones, and a searchable timeline.
+The idea is to build a small local memory layer for the physical world. It does not need to be a super-intelligent AI assistant. The current prototype records observations manually; camera input and object recognition are future goals.
 
-这个项目想给现实世界加一层本地记忆。它不一定需要一个特别聪明的大模型。最早的版本里，成熟的识图、时间戳、区域记录和可搜索时间线，也许就已经足够有用。
+这个项目想给现实世界加一层本地记忆。它不一定需要一个特别聪明的大模型。目前的原型需要手动记录，摄像头输入和物体识别是未来的目标。
 
 My cats definitely cannot remember where things are. So maybe a small local system should.
 
@@ -47,16 +47,16 @@ Examples of things people often misplace:
 
 The goal is simple:
 
-**Ask where something is, and the system tells you where it last saw it.**
+**Search for something, and the system shows where it was last recorded.**
 
 目标很简单：
 
-**你问系统某个东西在哪，系统能告诉你它最后在哪看到了这玩意**
+**搜索某个东西，系统会告诉你最后一次记录它的位置。**
 
 ## Tiny Example / 一个小例子
 
 ```bash
-# Import 10 pre-built demo observations into SQLite
+# Optionally import 10 pre-built demo observations into an empty database
 python src/demo.py import
 
 # Record where you left something
@@ -69,10 +69,9 @@ python src/demo.py find "apple pencil"
 Output:
 
 ```
-  Apple Pencil was probably last seen @ kitchen island.
-  (recorded 2026-06-12 17:20:00, confidence: 0.82)
-  notes: near the fruit bowl
-  (seen 3 times total)
+  Apple Pencil was probably last seen @ sofa.
+  (recorded ..., confidence: 0.78)
+  notes: near the black backpack
 ```
 
 Each observation stores: `object_name`, `object_type`, `location_hint`, `camera_id`, `confidence`, `timestamp`, `image_path`, `bbox`, `status`, `notes`. See `examples/sample_memory.json` for the full 10-record demo set.
@@ -99,11 +98,13 @@ Core principles:
 
 ## Quick Start
 
-```bash
-git clone https://github.com/your-username/super_ooze_lab.git
-cd super_ooze_lab
+You need Python 3.12 or later for the backend and Node.js 22 or later for the web interface. The CLI uses only Python's standard library.
 
-# Import demo data into SQLite
+```bash
+git clone https://github.com/SuperOoze0309/WThell-I-Put-It.git
+cd WThell-I-Put-It
+
+# Optional: import demo data into a new, empty database
 python src/demo.py import
 
 # Record where you put something
@@ -116,28 +117,31 @@ python src/demo.py find "keys"
 python src/demo.py list
 ```
 
-That's it. Plain Python, zero dependencies for the CLI. Demo data lives in `examples/sample_memory.json` (10 observations, standardized schema).
+That's it. The CLI uses Python's standard library and the same local SQLite database as the web interface. Demo data is optional: `import` reads the 10 examples from `examples/sample_memory.json` into an empty database once. It does not overwrite your observations or modify the example file, and it cannot be repeated in the same database after deleting the examples. Without import, a new database starts empty. Older versions of the CLI wrote observations into the example JSON file; if you used one, back up that file and import it into an empty database to migrate those records. The original file remains on disk.
 
 ### Web GUI
 
 A local web interface for browsing, searching, and managing object observations.
 
 ```bash
-# 1. Install backend deps
+# 1. Install backend deps (a virtual environment is recommended)
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 cd backend
 pip install -r requirements.txt
 
 # 2. Install frontend deps
 cd ../frontend
-npm install
+npm ci
 
-# 3. Import demo data into SQLite
+# 3. Optional: import demo data into a new, empty SQLite database
 cd ..
 python src/demo.py import
 
 # 4. Start the backend (terminal 1)
 cd backend
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
 
 # 5. Start the frontend (terminal 2)
 cd ../frontend
@@ -148,11 +152,23 @@ npm run dev
 
 The GUI includes:
 - **Dashboard** — recent observations with stats bar
+- **Add** — manually record an object, location and optional notes
 - **Search** — query objects by name
-- **Detail view** — timestamp, confidence, location, snapshot preview
-- **Settings** — camera source, confidence threshold, data retention
+- **Detail view** — inspect, edit or delete an observation
+- **Settings** — saved placeholders for future camera, confidence and retention features; changing them does not operate a camera, filter observations, or delete old data
 
-Data is stored in a local SQLite database (`backend/memory.db`). On first run, existing records from `examples/sample_memory.json` are auto-migrated.
+Data is stored locally in `backend/memory.db`. The CLI and web interface share it; keep the database and its SQLite sidecar files private. Deleting an observation removes its database record, not any associated snapshot file. The current prototype does not capture or recognize images automatically. See [privacy](docs/privacy.md) for the present limits.
+
+### Run backend tests
+
+From the project root, with the virtual environment active:
+
+```bash
+pip install -r backend/requirements-dev.txt
+python -m unittest discover -s backend -v
+```
+
+The tests use temporary databases and do not change your saved observations.
 
 ## MVP Direction / MVP 方向
 
@@ -192,9 +208,10 @@ See [docs/roadmap.md](docs/roadmap.md) for the full plan. The short summary:
 
 - [docs/confidence.md](docs/confidence.md) — what the confidence score means (and what it definitely doesn't)
 - [docs/privacy.md](docs/privacy.md) — local-first privacy design
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development and contribution guide
 
 ## License / 许可证
 
-Not decided yet.
+MIT License. See [LICENSE](LICENSE).
 
-暂未决定。
+本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。

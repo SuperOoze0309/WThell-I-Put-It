@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import { fetchObservation } from "../api";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import { deleteObservation, fetchObservation, updateObservation } from "../api";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -10,18 +10,71 @@ function confClass(confidence) {
 
 export default function ObservationDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const [obs, setObs] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setObs(null);
+    setError("");
+    setEditing(false);
     fetchObservation(id)
-      .then(setObs)
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .then((value) => { if (active) setObs(value); })
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [id]);
 
   if (loading) return <div className="loading">Loading...</div>;
-  if (!obs) return <div className="no-results">Observation not found.</div>;
+  if (!obs) return <div className="error-message" role="alert">{error || "Observation not found."}</div>;
+
+  function startEditing() {
+    setDraft({ object_name: obs.object_name, location_hint: obs.location_hint, notes: obs.notes || "", confidence: String(obs.confidence) });
+    setError("");
+    setEditing(true);
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    if (!draft.object_name.trim() || !draft.location_hint.trim()) {
+      setError("Enter an object name and location.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await updateObservation(id, {
+        object_name: draft.object_name.trim(), location_hint: draft.location_hint.trim(),
+        notes: draft.notes.trim(), confidence: Number(draft.confidence),
+      });
+      setObs(updated);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!window.confirm(`Delete this observation of ${obs.object_name} at ${obs.location_hint}? This cannot be undone.`)) return;
+    setDeleting(true);
+    setError("");
+    try {
+      await deleteObservation(id);
+      navigate("/");
+    } catch (err) {
+      setError(err.message);
+      setDeleting(false);
+    }
+  }
 
   const hasBbox =
     obs.bbox != null &&
@@ -33,12 +86,37 @@ export default function ObservationDetail() {
   return (
     <div>
       <h2 className="page-title">
-        <Link to="/search" style={{ marginRight: "0.5rem" }}>&larr;</Link>
+        <Link to="/" aria-label="Back to observations" style={{ marginRight: "0.5rem" }}>&larr;</Link>
         {obs.object_name}
       </h2>
 
       <div className="detail-card">
         <div className="card">
+          {editing ? (
+            <form onSubmit={handleSave} className="settings-form">
+              <div className="form-group">
+                <label htmlFor="edit-name">Object name</label>
+                <input id="edit-name" required maxLength={200} value={draft.object_name} onChange={(e) => setDraft({ ...draft, object_name: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="edit-location">Location</label>
+                <input id="edit-location" required maxLength={1000} value={draft.location_hint} onChange={(e) => setDraft({ ...draft, location_hint: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="edit-notes">Notes (optional)</label>
+                <textarea id="edit-notes" rows="3" maxLength={4000} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label htmlFor="edit-confidence">Confidence (0 to 1)</label>
+                <input id="edit-confidence" type="number" min="0" max="1" step="0.01" required value={draft.confidence} onChange={(e) => setDraft({ ...draft, confidence: e.target.value })} />
+              </div>
+              {error && <div className="error-message" role="alert">{error}</div>}
+              <div className="action-row">
+                <button type="submit" disabled={saving}>{saving ? "Saving..." : "Save changes"}</button>
+                <button type="button" className="secondary-button" disabled={saving} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>
+              </div>
+            </form>
+          ) : <>
           <div className="card-meta" style={{ gap: "0.75rem" }}>
             <span style={{ color: "var(--muted)" }}>{obs.object_type}</span>
             <span className={`conf-badge ${confClass(obs.confidence)}`}>
@@ -68,7 +146,7 @@ export default function ObservationDetail() {
           {obs.image_path ? (
             <div className="bbox-overlay" style={{ marginTop: "1rem" }}>
               <img
-                src={`/api/snapshots/${obs.image_path}`}
+                src={`/api/snapshots/${encodeURIComponent(obs.image_path)}`}
                 alt={obs.object_name}
                 style={{ width: "100%", borderRadius: "var(--radius)" }}
               />
@@ -96,6 +174,14 @@ export default function ObservationDetail() {
               {obs.bbox.w.toFixed(2)}&times;{obs.bbox.h.toFixed(2)}
             </div>
           )}
+          {error && <div className="error-message" role="alert">{error}</div>}
+          <div className="action-row">
+          <button className="secondary-button" type="button" onClick={startEditing} disabled={deleting}>Edit observation</button>
+          <button className="delete-button" type="button" onClick={handleDelete} disabled={deleting}>
+            {deleting ? "Deleting..." : "Delete observation"}
+          </button>
+          </div>
+          </>}
         </div>
       </div>
     </div>

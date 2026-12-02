@@ -1,14 +1,20 @@
 """Pydantic models for the object memory API — standardized schema."""
 
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Literal, Optional
 
 
 class Bbox(BaseModel):
-    x: float
-    y: float
-    w: float
-    h: float
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    w: float = Field(gt=0, le=1, allow_inf_nan=False)
+    h: float = Field(gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def within_image(self):
+        if self.x + self.w > 1 or self.y + self.h > 1:
+            raise ValueError("Bounding box must fit within the image")
+        return self
 
 
 class Observation(BaseModel):
@@ -26,21 +32,42 @@ class Observation(BaseModel):
 
 
 class ObservationCreate(BaseModel):
-    object_name: str
-    object_type: str = "unknown"
-    location_hint: str = ""
-    camera_id: str = "manual_cli"
-    confidence: float = 0.5
-    image_path: str = ""
+    object_name: str = Field(min_length=1, max_length=200)
+    object_type: str = Field(default="unknown", max_length=200)
+    location_hint: str = Field(default="", max_length=1000)
+    camera_id: str = Field(default="manual_cli", max_length=200)
+    confidence: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
+    image_path: str = Field(default="", max_length=255)
     bbox: Optional[Bbox] = None
-    status: str = "observed"
-    notes: str = ""
+    status: Literal["observed", "uncertain", "missing"] = "observed"
+    notes: str = Field(default="", max_length=4000)
+
+    @field_validator("object_name", mode="before")
+    @classmethod
+    def strip_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class SettingsUpdate(BaseModel):
-    camera_source: Optional[str] = None
-    min_confidence: Optional[float] = None
-    retention_days: Optional[int] = None
+    camera_source: Optional[str] = Field(default=None, max_length=1000)
+    min_confidence: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    retention_days: Optional[int] = Field(default=None, ge=1, le=365)
+
+
+class ObservationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Defaults permit omitted fields; explicit null is invalid for stored values.
+    object_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    location_hint: Optional[str] = Field(default=None, max_length=1000)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    confidence: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+
+    @field_validator("object_name", "location_hint", "notes", "confidence", mode="before")
+    @classmethod
+    def reject_null_and_strip_name(cls, value, info):
+        if value is None:
+            raise ValueError("Field cannot be null")
+        return value.strip() if info.field_name == "object_name" and isinstance(value, str) else value
 
 
 class Stats(BaseModel):

@@ -41,7 +41,7 @@ def _row_to_obs(row):
 
 # ---- schema ----
 
-def init_db(migrate_json=True):
+def init_db(migrate_json=False):
     """Create tables and optionally import demo data."""
     conn = get_connection()
     conn.executescript("""
@@ -66,6 +66,14 @@ def init_db(migrate_json=True):
             key   TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS metadata (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS observations_timeline_idx
+            ON observations (timestamp DESC, id DESC);
     """)
 
     # seed default settings if empty
@@ -80,13 +88,26 @@ def init_db(migrate_json=True):
             ],
         )
 
-    # import JSON demo data if DB is empty and JSON exists
-    if migrate_json and not conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]:
-        if os.path.exists(_JSON_PATH):
-            _import_json(conn, _JSON_PATH)
-
     conn.commit()
     conn.close()
+    if migrate_json:
+        return import_demo_data()
+
+
+def import_demo_data():
+    """Explicitly import demo records once, and only into an empty database."""
+    conn = get_connection()
+    try:
+        with conn:
+            if conn.execute("SELECT 1 FROM metadata WHERE key = 'demo_imported'").fetchone():
+                raise ValueError("Demo data has already been imported into this database.")
+            if conn.execute("SELECT 1 FROM observations LIMIT 1").fetchone():
+                raise ValueError("Demo data can only be imported into an empty database.")
+            count = _import_json(conn, _JSON_PATH)
+            conn.execute("INSERT INTO metadata (key, value) VALUES ('demo_imported', '1')")
+        return count
+    finally:
+        conn.close()
 
 
 def _import_json(conn, json_path):
@@ -117,6 +138,7 @@ def _import_json(conn, json_path):
                 r.get("notes", ""),
             ),
         )
+    return len(records)
 
 
 # ---- observation CRUD ----
@@ -124,23 +146,36 @@ def _import_json(conn, json_path):
 def get_observations(limit=20, offset=0):
     conn = get_connection()
     rows = conn.execute(
-        "SELECT * FROM observations ORDER BY id DESC LIMIT ? OFFSET ?",
+        "SELECT * FROM observations ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?",
         (limit, offset),
     ).fetchall()
     conn.close()
     return [_row_to_obs(r) for r in rows]
 
 
-def search_observations(query, limit=50):
+def search_observations(query, limit=50, offset=0):
     conn = get_connection()
-    rows = conn.execute(
-        """SELECT * FROM observations
-           WHERE LOWER(object_name) LIKE ?
-           ORDER BY id DESC LIMIT ?""",
-        (f"%{query.lower()}%", limit),
-    ).fetchall()
-    conn.close()
-    return [_row_to_obs(r) for r in rows]
+    try:
+        # Filter before applying the offset: offset counts matches, not rows scanned.
+        # Python's Unicode case folding also treats SQL wildcard characters literally.
+        rows = conn.execute(
+            "SELECT * FROM observations ORDER BY timestamp DESC, id DESC"
+        )
+        needle = query.casefold()
+        matches = []
+        skipped = 0
+        for row in rows:
+            if needle not in row["object_name"].casefold():
+                continue
+            if skipped < offset:
+                skipped += 1
+                continue
+            matches.append(_row_to_obs(row))
+            if len(matches) >= limit:
+                break
+        return matches
+    finally:
+        conn.close()
 
 
 def get_observation_by_id(obs_id):
@@ -182,6 +217,30 @@ def add_observation(data: dict):
     return get_observation_by_id(obs_id)
 
 
+def delete_observation(obs_id):
+    conn = get_connection()
+    try:
+        with conn:
+            cursor = conn.execute("DELETE FROM observations WHERE id = ?", (obs_id,))
+            return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def update_observation(obs_id, data):
+    fields = {key: data[key] for key in ("object_name", "location_hint", "notes", "confidence") if key in data}
+    conn = get_connection()
+    try:
+        with conn:
+            if fields:
+                columns = ", ".join(f"{key} = ?" for key in fields)
+                conn.execute(f"UPDATE observations SET {columns} WHERE id = ?", (*fields.values(), obs_id))
+            row = conn.execute("SELECT * FROM observations WHERE id = ?", (obs_id,)).fetchone()
+        return _row_to_obs(row) if row else None
+    finally:
+        conn.close()
+
+
 # ---- settings ----
 
 def get_settings():
@@ -207,11 +266,9 @@ def update_settings(data: dict):
 def get_stats():
     conn = get_connection()
     total = conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-    unique = conn.execute(
-        "SELECT COUNT(DISTINCT LOWER(object_name)) FROM observations"
-    ).fetchone()[0]
+    unique = len({row[0].casefold() for row in conn.execute("SELECT object_name FROM observations")})
     latest = conn.execute(
-        "SELECT object_name FROM observations ORDER BY id DESC LIMIT 1"
+        "SELECT object_name FROM observations ORDER BY timestamp DESC, id DESC LIMIT 1"
     ).fetchone()
     conn.close()
     return {

@@ -4,6 +4,7 @@ import Dashboard from "./pages/Dashboard";
 import Search from "./pages/Search";
 import ObservationDetail from "./pages/ObservationDetail";
 import Settings from "./pages/Settings";
+import AddObservation from "./pages/AddObservation";
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/search" element={<Search />} />
+          <Route path="/add" element={<AddObservation />} />
           <Route path="/observation/:id" element={<ObservationDetail />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>

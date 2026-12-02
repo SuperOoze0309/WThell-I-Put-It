@@ -1,23 +1,48 @@
 import { useEffect, useState } from "react";
 import { fetchObservations, fetchStats } from "../api";
 import ObservationCard from "../components/ObservationCard";
+import { Link } from "react-router-dom";
+
+const PAGE_SIZE = 30;
 
 export default function Dashboard() {
   const [obs, setObs] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    Promise.all([fetchObservations(30, 0), fetchStats()])
+    let active = true;
+    setLoading(true);
+    setError("");
+    Promise.all([fetchObservations(PAGE_SIZE, 0), fetchStats()])
       .then(([observations, s]) => {
+        if (!active) return;
         setObs(observations);
         setStats(s);
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
+  async function loadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const more = await fetchObservations(PAGE_SIZE, obs.length);
+      setObs((current) => [...current, ...more]);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   if (loading) return <div className="loading">Loading...</div>;
+  if (error && !stats) return <div className="error-message" role="alert">{error}</div>;
 
   return (
     <div>
@@ -43,13 +68,20 @@ export default function Dashboard() {
       {obs.length === 0 ? (
         <div className="empty-state">
           <h3>No observations yet</h3>
-          <p>Use the CLI or Search page to add objects.</p>
+          <p><Link to="/add">Add an observation</Link> to start remembering where things are.</p>
         </div>
       ) : (
         <div className="card-grid">
           {obs.map((o) => (
             <ObservationCard key={o.id} observation={o} />
           ))}
+        </div>
+      )}
+      {error && <div className="error-message" role="alert">{error}</div>}
+      {stats && obs.length < stats.total && (
+        <div className="pagination">
+          <button type="button" className="secondary-button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading..." : "Load more"}</button>
+          <span>Showing {obs.length} of {stats.total}</span>
         </div>
       )}
     </div>

@@ -12,7 +12,6 @@ Commands:
   import   Import demo data from JSON into SQLite
 """
 
-import json
 import os
 import sys
 from datetime import datetime
@@ -20,32 +19,15 @@ from datetime import datetime
 # --- config ----------------------------------------------------------------
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MEMORY_FILE = os.path.join(PROJECT_ROOT, "examples", "sample_memory.json")
 
-# Try to import backend database for SQLite-backed commands
-try:
-    sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
-    import database as db
-    _HAS_BACKEND = True
-except ImportError:
-    _HAS_BACKEND = False
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
+import database as db
 
 # --- file I/O --------------------------------------------------------------
 
 def load_memory():
-    try:
-        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, list) else []
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
-
-
-def save_memory(records):
-    os.makedirs(os.path.dirname(MEMORY_FILE), exist_ok=True)
-    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(records, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    db.init_db()
+    return db.get_observations(limit=-1)
 
 # --- helpers ---------------------------------------------------------------
 
@@ -112,18 +94,8 @@ def cmd_add(args):
         "notes":        notes,
     }
 
-    # write to JSON file
-    records = load_memory()
-    records.append(record)
-    save_memory(records)
-
-    # also write to SQLite if available
-    if _HAS_BACKEND:
-        try:
-            db.init_db(migrate_json=False)
-            db.add_observation(record)
-        except Exception:
-            pass  # backend not running or not set up
+    db.init_db()
+    db.add_observation(record)
 
     print(f"  [ok]  {obj_name} @ {location}  (confidence: {confidence})")
     if notes:
@@ -135,15 +107,15 @@ def cmd_find(args):
         print('Usage: python src/demo.py find "<object_name>"')
         sys.exit(1)
 
-    query   = args[0].lower()
+    query   = args[0].casefold()
     records = load_memory()
-    matches = [r for r in records if r.get("object_name", "").lower() == query]
+    matches = [r for r in records if r.get("object_name", "").casefold() == query]
 
     if not matches:
         print(f"  I don't remember seeing {args[0]} anywhere. :(")
         return
 
-    latest = matches[-1]
+    latest = matches[0]
     conf   = latest["confidence"]
 
     print(f"  {latest['object_name']} {confidence_phrase(conf)} @ {latest['location_hint']}.")
@@ -161,9 +133,9 @@ def cmd_history(args):
         print('Usage: python src/demo.py history "<object_name>"')
         sys.exit(1)
 
-    query   = args[0].lower()
+    query   = args[0].casefold()
     records = load_memory()
-    matches = [r for r in records if r.get("object_name", "").lower() == query]
+    matches = [r for r in records if r.get("object_name", "").casefold() == query]
 
     if not matches:
         print(f"  No records for {args[0]}.")
@@ -179,8 +151,8 @@ def cmd_list(args):
     records = load_memory()
 
     if args:
-        query   = args[0].lower()
-        records = [r for r in records if r.get("object_name", "").lower() == query]
+        query   = args[0].casefold()
+        records = [r for r in records if r.get("object_name", "").casefold() == query]
         if not records:
             print(f"  No observations for {args[0]}.")
             return
@@ -210,10 +182,10 @@ def cmd_recent(args):
         print("  No observations yet.")
         return
 
-    recent = records[-n:] if len(records) >= n else records
+    recent = records[:n]
     print(f"  Most recent {len(recent)} observation(s):")
     print("")
-    for r in reversed(recent):
+    for r in recent:
         print(fmt_record(r))
 
 
@@ -233,7 +205,7 @@ def cmd_stats(_args):
     unique     = len(objects)
     most_seen  = max(objects, key=objects.get)
     most_count = objects[most_seen]
-    latest_obj = records[-1].get("object_name", "?")
+    latest_obj = records[0].get("object_name", "?")
 
     print(f"  Total observations : {total}")
     print(f"  Unique objects      : {unique}")
@@ -247,15 +219,11 @@ def cmd_stats(_args):
 
 def cmd_import(_args):
     """Import demo data from examples/sample_memory.json into SQLite database."""
-    if not _HAS_BACKEND:
-        print("  Error: backend/database.py not found. Is the backend installed?")
-        print("  Run:  cd backend && pip install -r requirements.txt")
-        sys.exit(1)
-
     try:
-        db.init_db(migrate_json=True)
+        db.init_db()
+        count = db.import_demo_data()
         stats = db.get_stats()
-        print(f"  Import complete.")
+        print(f"  Imported {count} demo observations.")
         print(f"  Total observations: {stats['total']}")
         print(f"  Unique objects: {stats['unique_objects']}")
     except Exception as e:

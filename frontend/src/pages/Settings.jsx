@@ -5,23 +5,25 @@ export default function Settings() {
   const [settings, setSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetchSettings().then(setSettings).catch(console.error);
+    fetchSettings().then(setSettings).catch((err) => setError(err.message));
   }, []);
 
-  if (!settings) return <div className="loading">Loading...</div>;
+  if (!settings) return error ? <div className="error-message" role="alert">{error}</div> : <div className="loading">Loading...</div>;
 
   async function handleSave(e) {
     e.preventDefault();
     setSaving(true);
     setSaved(false);
+    setError("");
     try {
       await updateSettings(settings);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
-      console.error(err);
+      setError(err.message);
     } finally {
       setSaving(false);
     }
@@ -34,11 +36,13 @@ export default function Settings() {
   return (
     <div>
       <h2 className="page-title">Settings</h2>
+      <p className="form-intro">These values are saved for future use. Camera capture, confidence filtering, and automatic data retention are not implemented yet.</p>
 
       <form onSubmit={handleSave} className="settings-form">
         <div className="form-group">
-          <label>Camera Source (path or device ID)</label>
+          <label htmlFor="camera-source">Camera Source (path or device ID)</label>
           <input
+            id="camera-source"
             type="text"
             value={settings.camera_source || ""}
             onChange={(e) => setField("camera_source", e.target.value)}
@@ -47,28 +51,31 @@ export default function Settings() {
         </div>
 
         <div className="form-group">
-          <label>Minimum Confidence Threshold (0.0 &ndash; 1.0)</label>
+          <label htmlFor="min-confidence">Minimum Confidence Threshold (0.0 &ndash; 1.0)</label>
           <input
+            id="min-confidence"
             type="number"
             step="0.05"
             min="0"
             max="1"
-            value={settings.min_confidence || "0.5"}
+            value={settings.min_confidence ?? "0.5"}
             onChange={(e) => setField("min_confidence", e.target.value)}
           />
         </div>
 
         <div className="form-group">
-          <label>Data Retention (days)</label>
+          <label htmlFor="retention-days">Data Retention (days)</label>
           <input
+            id="retention-days"
             type="number"
             min="1"
             max="365"
-            value={settings.retention_days || "90"}
+            value={settings.retention_days ?? "90"}
             onChange={(e) => setField("retention_days", e.target.value)}
           />
         </div>
 
+        {error && <div className="error-message" role="alert">{error}</div>}
         <button type="submit" disabled={saving}>
           {saving ? "Saving..." : "Save Settings"}
         </button>
