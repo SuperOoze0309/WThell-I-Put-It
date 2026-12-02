@@ -53,6 +53,12 @@ export const deleteObservation = (id) => request(`/observations/${id}`, { method
 export const createObservation = (data) => request("/observations", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
 });
+export const createObservationWithSnapshot = (data, file) => {
+  const body = new FormData();
+  body.append("observation", JSON.stringify(data));
+  body.append("snapshot", file, file.name);
+  return request("/observations/with-snapshot", { method: "POST", body }, { timeoutMs: SNAPSHOT_TIMEOUT_MS });
+};
 export const updateObservation = (id, data) => request(`/observations/${id}`, {
   method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
 });

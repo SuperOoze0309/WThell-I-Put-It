@@ -144,6 +144,43 @@ def replace(directory, obs_id, data, content_type):
         return updated
 
 
+def create_observation(directory, data, image, content_type):
+    """Validate first, write a unique photo, then commit its observation.
+
+    On ordinary failures the new file is removed. If the database cannot be
+    inspected after an exception, retain the file rather than risk deleting a
+    snapshot referenced by a commit whose outcome is unknown.
+    """
+    encoded, extension = encode_image(image, content_type)
+    with lock:
+        os.makedirs(directory, exist_ok=True)
+        filename = f"where-{uuid.uuid4().hex}.{extension}"
+        path = os.path.join(directory, filename)
+        created = False
+        try:
+            with open(path, "xb") as output:
+                created = True
+                output.write(encoded)
+            # The server owns the snapshot name; no client-provided path is used.
+            return database.add_observation({**data, "image_path": filename})
+        except BaseException:
+            if created:
+                try:
+                    referenced = database.snapshot_referenced(filename)
+                except Exception:
+                    # Commit outcome cannot be proven; avoid breaking a record.
+                    referenced = True
+                    logger.exception("Could not verify snapshot reference after a failed write")
+                if not referenced:
+                    try:
+                        os.remove(path)
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.exception("Could not remove snapshot after a failed write")
+            raise
+
+
 def detach(directory, obs_id):
     with lock:
         old, updated = database.set_snapshot(obs_id, "")

@@ -12,7 +12,11 @@ from typing import Literal
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
+from pydantic import ValidationError
+from python_multipart.multipart import parse_options_header
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 import database
 from local_guard import LocalRequestGuard
@@ -24,6 +28,23 @@ from runtime_paths import SNAPSHOT_DIR
 # ---- app setup ----
 
 routes = APIRouter()
+
+_MAX_OBSERVATION_FIELD = 64 * 1024
+_MAX_MULTIPART_BODY = snapshots.MAX_BYTES + 128 * 1024
+
+
+class _MultipartTooLarge(Exception):
+    pass
+
+
+class _CompleteMultipartParser(MultiPartParser):
+    """Track the final boundary; python-multipart.finalize does not check it."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.complete = False
+
+    def on_end(self):
+        self.complete = True
 
 
 @asynccontextmanager
@@ -60,6 +81,89 @@ def search_observations(
     offset: int = Query(0, ge=0),
 ):
     return database.search_observations(q, limit=limit, offset=offset)
+
+
+@routes.post(
+    "/api/observations/with-snapshot", status_code=201,
+    openapi_extra={"requestBody": {"required": True, "content": {"multipart/form-data": {
+        "schema": {"type": "object", "required": ["observation", "snapshot"], "properties": {
+            "observation": {"type": "string", "description": "JSON-encoded ObservationCreate"},
+            "snapshot": {"type": "string", "format": "binary"},
+        }}
+    }}}},
+)
+async def create_observation_with_snapshot(request: Request):
+    """Create a record and its image with one bounded multipart request."""
+    try:
+        media_type, parameters = parse_options_header(request.headers.get("content-type", ""))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid multipart content type.") from None
+    if media_type != b"multipart/form-data":
+        raise HTTPException(status_code=415, detail="Use multipart/form-data with observation and snapshot fields.")
+    boundary = parameters.get(b"boundary", b"")
+    if not re.fullmatch(rb"[A-Za-z0-9'()+_,./:=? \-]{1,70}", boundary) or boundary.endswith(b" "):
+        raise HTTPException(status_code=400, detail="Invalid multipart boundary.")
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            length = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid content length.") from None
+        if length < 0:
+            raise HTTPException(status_code=400, detail="Invalid content length.")
+        if length > _MAX_MULTIPART_BODY:
+            raise HTTPException(status_code=413, detail="Multipart request exceeds the size limit.")
+
+    async def bounded_stream():
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > _MAX_MULTIPART_BODY:
+                raise _MultipartTooLarge()
+            yield chunk
+
+    parser = _CompleteMultipartParser(
+        request.headers, bounded_stream(), max_files=1, max_fields=1,
+        max_part_size=_MAX_OBSERVATION_FIELD,
+    )
+    try:
+        form = await parser.parse()
+    except _MultipartTooLarge:
+        raise HTTPException(status_code=413, detail="Multipart request exceeds the size limit.") from None
+    except MultiPartException:
+        raise HTTPException(status_code=400, detail="Invalid multipart form or too many fields.") from None
+    try:
+        if not parser.complete:
+            raise HTTPException(status_code=400, detail="Incomplete multipart form.")
+        parts = form.multi_items()
+        if len(parts) != 2 or {key for key, _ in parts} != {"observation", "snapshot"}:
+            raise HTTPException(status_code=422, detail="Provide one observation field and one snapshot file.")
+        raw, photo = form.get("observation"), form.get("snapshot")
+        if not isinstance(raw, str) or not isinstance(photo, UploadFile):
+            raise HTTPException(status_code=422, detail="Observation must be JSON text and snapshot must be a file.")
+        try:
+            body = ObservationCreate.model_validate_json(raw)
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="Invalid observation data.") from None
+        if body.image_path:
+            raise HTTPException(status_code=422, detail="Snapshot path is assigned by the server.")
+        content_type = (photo.content_type or "").split(";", 1)[0].strip().lower()
+        if content_type not in snapshots.FORMATS:
+            raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
+        if photo.size is not None and photo.size > snapshots.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds the 8 MiB limit.")
+        image = await photo.read(snapshots.MAX_BYTES + 1)
+        if len(image) > snapshots.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds the 8 MiB limit.")
+    finally:
+        await form.close()
+    # No request resource cleanup may fail after the database has committed.
+    try:
+        return await run_in_threadpool(
+            snapshots.create_observation, SNAPSHOT_DIR, body.model_dump(), image, content_type,
+        )
+    except snapshots.InvalidSnapshot as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @routes.get("/api/observations/{obs_id}")

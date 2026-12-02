@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createObservation, uploadSnapshot } from "../api";
+import { createObservation, createObservationWithSnapshot } from "../api";
 import SnapshotPicker from "../components/SnapshotPicker";
 import ObservedTimeInput from "../components/ObservedTimeInput";
 import { observedTimeForInput, observedTimeToUtc } from "../observedTime";
@@ -39,18 +39,11 @@ export default function AddObservation() {
     setError("");
     setSaving(true);
     try {
-      const observation = await createObservation({
+      const data = {
         object_name: name.trim(), location_hint: location.trim(), notes: notes.trim(),
         confidence: Number(confidence), camera_id: "manual_web", observed_at: observedUtc,
-      });
-      if (snapshot) {
-        try {
-          await uploadSnapshot(observation.id, snapshot);
-        } catch (err) {
-          navigate(`/observation/${observation.id}`, { state: { snapshotError: `Your record was saved, but we could not confirm the photo change: ${err.message} Reload this record and check the photo before retrying.` } });
-          return;
-        }
-      }
+      };
+      const observation = snapshot ? await createObservationWithSnapshot(data, snapshot) : await createObservation(data);
       navigate(`/observation/${observation.id}`);
     } catch (err) {
       setError(err.message);

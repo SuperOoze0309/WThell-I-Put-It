@@ -174,7 +174,17 @@ Data is stored locally in `backend/memory.db`. The CLI and web interface share i
 
 Set `WHERE_DATA_DIR` to an absolute local directory outside the repository to store `memory.db` and `storage/snapshots/` together there. Set the same value before starting the API and before running CLI commands. The default is still the `backend` directory. A new directory starts with an empty database; any existing data remains at its previous location.
 
-Camera adapters can use `POST /api/observations` with `camera_id` and `observed_at`, then attach the image with `PUT /api/observations/{id}/snapshot`. Send `observed_at` as an ISO 8601 calendar date and time with an offset, such as `2026-12-01T15:30:00-08:00`. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline still uses the original save time for sorting.
+When you add a record with a photo, the app validates the photo before saving the record. If validation fails, you can replace the image and retry from the same form.
+
+Camera adapters can create both in one local request. The endpoint accepts `observation` as a JSON text field and `snapshot` as an image file, and returns the new record with HTTP 201.
+
+```bash
+curl http://127.0.0.1:8000/api/observations/with-snapshot \
+  -F 'observation={"object_name":"keys","location_hint":"entry table","camera_id":"entry","observed_at":"2026-12-01T15:30:00-08:00"}' \
+  -F 'snapshot=@photo.jpg;type=image/jpeg'
+```
+
+Send `observed_at` as an ISO 8601 calendar date and time with an offset. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline uses the save time for sorting. For a text-only record, use `POST /api/observations`. Use `PUT /api/observations/{id}/snapshot` to attach or replace a photo on an existing record. If a request times out, check for the record before retrying because the server may have finished saving it.
 
 ### Run backend tests
 

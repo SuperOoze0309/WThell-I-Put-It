@@ -220,33 +220,45 @@ def get_observation_by_id(obs_id):
 
 def add_observation(data: dict):
     conn = get_connection()
-    bbox = data.get("bbox")
-    conn.execute(
-        """INSERT INTO observations
-           (object_name, object_type, location_hint, camera_id, confidence,
-            timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes, observed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            data["object_name"],
-            data.get("object_type", "unknown"),
-            data.get("location_hint", ""),
-            data.get("camera_id", "manual_cli"),
-            data.get("confidence", 0.5),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            data.get("image_path", ""),
-            bbox["x"] if bbox else None,
-            bbox["y"] if bbox else None,
-            bbox["w"] if bbox else None,
-            bbox["h"] if bbox else None,
-            data.get("status", "observed"),
-            data.get("notes", ""),
-            data.get("observed_at"),
-        ),
-    )
-    conn.commit()
-    obs_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    conn.close()
-    return get_observation_by_id(obs_id)
+    committed = False
+    try:
+        bbox = data.get("bbox")
+        cursor = conn.execute(
+            """INSERT INTO observations
+               (object_name, object_type, location_hint, camera_id, confidence,
+                timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes, observed_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                data["object_name"],
+                data.get("object_type", "unknown"),
+                data.get("location_hint", ""),
+                data.get("camera_id", "manual_cli"),
+                data.get("confidence", 0.5),
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                data.get("image_path", ""),
+                bbox["x"] if bbox else None,
+                bbox["y"] if bbox else None,
+                bbox["w"] if bbox else None,
+                bbox["h"] if bbox else None,
+                data.get("status", "observed"),
+                data.get("notes", ""),
+                data.get("observed_at"),
+            ),
+        )
+        # Read and convert on the same connection while the insertion is still
+        # uncommitted. A separate read after commit could fail even though the
+        # record is durable, leading callers to wrongly remove its snapshot.
+        row = conn.execute("SELECT * FROM observations WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        result = _row_to_obs(row)
+        conn.commit()
+        committed = True
+        return result
+    finally:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            if not committed:
+                raise
 
 
 def delete_observation(obs_id):
