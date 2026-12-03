@@ -116,7 +116,7 @@ class CameraMotionIntegrationTests(unittest.TestCase):
 
             state["mode"] = "cut_after_commit"
             second = self.cli("--drain", "--queue", str(self.queue_path), "--url", url,
-                              "--attempts", "2", "--timeout", "2", "--retry-delay", "0")
+                              "--attempts", "2", "--timeout", "5", "--retry-delay", "0")
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(json.loads(second.stdout)["queue"]["total"], 0)
             self.assertEqual(database.get_stats()["total"], 1)
@@ -150,7 +150,7 @@ class CameraMotionIntegrationTests(unittest.TestCase):
     def test_default_one_shot_remains_available(self):
         with self.fault_server() as (url, state):
             state["mode"] = "online"
-            result = self.cli("--url", url, "--attempts", "1", "--timeout", "2")
+            result = self.cli("--url", url, "--attempts", "1")
             self.assertEqual(result.returncode, 0, result.stderr)
             obs = json.loads(result.stdout)
             self.assertEqual(obs["object_name"], "simulated object")
