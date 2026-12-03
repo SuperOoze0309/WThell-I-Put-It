@@ -45,6 +45,27 @@ class Bbox(BaseModel):
         return self
 
 
+class MovementPosition(BaseModel):
+    """Position in normalized image coordinates, with an optional named zone."""
+    model_config = ConfigDict(extra="forbid")
+    x: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
+    zone: Optional[str] = Field(default=None, min_length=1, max_length=120, strict=True)
+
+    @field_validator("zone", mode="before")
+    @classmethod
+    def strip_zone(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class Movement(BaseModel):
+    """Read-only creation-time provenance, not an assertion of actual identity."""
+    model_config = ConfigDict(extra="forbid")
+    start: MovementPosition
+    end: MovementPosition
+    analyzed_frames: int = Field(ge=2, le=10000, strict=True)
+
+
 class Observation(BaseModel):
     id: Optional[int] = None
     object_name: str
@@ -58,6 +79,7 @@ class Observation(BaseModel):
     bbox: Optional[Bbox] = None
     status: str = "observed"
     notes: str = ""
+    movement: Optional[Movement] = None
 
 
 class ObservationCreate(BaseModel):
@@ -71,6 +93,7 @@ class ObservationCreate(BaseModel):
     status: Literal["observed", "uncertain", "missing"] = "observed"
     notes: str = Field(default="", max_length=4000)
     observed_at: Optional[str] = None
+    movement: Optional[Movement] = None
 
     @field_validator("observed_at", mode="before")
     @classmethod

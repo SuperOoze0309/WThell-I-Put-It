@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { movementSummary } from "../movement";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -28,6 +29,7 @@ export default function ObservationCard({ observation, showLink = true }) {
   } = observation;
 
   const statusLabel = STATUS_LABELS[status] || status;
+  const movement = movementSummary(observation.movement);
 
   return (
     <div className="card">
@@ -38,6 +40,7 @@ export default function ObservationCard({ observation, showLink = true }) {
         </span>
       </div>
       <div className="card-location">@ {location_hint}</div>
+      {movement && <p className="card-movement">Movement: {movement.from} → {movement.to}</p>}
       <div className="card-meta">
         <span className={`conf-badge ${confClass(confidence)}`}>
           {(confidence * 100).toFixed(0)}%

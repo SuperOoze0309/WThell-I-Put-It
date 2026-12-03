@@ -122,6 +122,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   font-style: italic;
 }
 
+.card-movement { font-size: 0.88rem; margin-bottom: 0.5rem; color: var(--text); overflow-wrap: anywhere; }
+.movement-detail { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: 1rem; }
+.movement-detail h3 { font-size: 1rem; margin-bottom: 0.5rem; }
+.movement-detail dl { display: grid; gap: 0.35rem; margin-bottom: 0.6rem; }
+.movement-detail dl div { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.movement-detail dt { color: var(--muted); min-width: 7rem; }
+.movement-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
 .conf-badge {
   display: inline-block;
   padding: 2px 8px;

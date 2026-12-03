@@ -41,6 +41,8 @@ def get_connection():
 def _row_to_obs(row):
     """Convert a sqlite3.Row to a dict with nested bbox."""
     d = dict(row)
+    movement_json = d.pop("movement_json", None)
+    d["movement"] = json.loads(movement_json) if movement_json is not None else None
     # assemble bbox from flat columns
     if d.get("bbox_x") is not None:
         d["bbox"] = {
@@ -80,6 +82,7 @@ def _init_db_schema(conn):
             confidence    REAL    NOT NULL,
             timestamp     TEXT    NOT NULL,
             observed_at   TEXT,
+            movement_json TEXT,
             image_path    TEXT    DEFAULT '',
             bbox_x        REAL,
             bbox_y        REAL,
@@ -116,6 +119,8 @@ def _init_db_schema(conn):
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(observations)")}
     if "observed_at" not in columns:
         conn.execute("ALTER TABLE observations ADD COLUMN observed_at TEXT")
+    if "movement_json" not in columns:
+        conn.execute("ALTER TABLE observations ADD COLUMN movement_json TEXT")
 
     # seed default settings if empty
     existing = conn.execute("SELECT COUNT(*) FROM settings").fetchone()[0]
@@ -273,8 +278,8 @@ def add_observation(data: dict, *, idempotency_key=None, fingerprint=None):
         cursor = conn.execute(
             """INSERT INTO observations
                (object_name, object_type, location_hint, camera_id, confidence,
-                timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes, observed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                timestamp, image_path, bbox_x, bbox_y, bbox_w, bbox_h, status, notes, observed_at, movement_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 data["object_name"],
                 data.get("object_type", "unknown"),
@@ -290,6 +295,7 @@ def add_observation(data: dict, *, idempotency_key=None, fingerprint=None):
                 data.get("status", "observed"),
                 data.get("notes", ""),
                 data.get("observed_at"),
+                json.dumps(data["movement"], ensure_ascii=False, allow_nan=False, separators=(",", ":")) if data.get("movement") is not None else None,
             ),
         )
         # Read and convert on the same connection while the insertion is still

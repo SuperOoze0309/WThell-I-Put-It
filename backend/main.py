@@ -10,8 +10,9 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 from python_multipart.multipart import parse_options_header
 from starlette.concurrency import run_in_threadpool
@@ -62,6 +63,16 @@ async def lifespan(app: FastAPI):
 
 def create_app():
     app = FastAPI(title="Where API", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(_request: Request, exc: RequestValidationError):
+        # Pydantic's invalid input may contain NaN/Infinity, which cannot be
+        # JSON-encoded in an error response. Omit raw inputs and contexts too,
+        # so private image metadata and text are not reflected to callers.
+        errors = [{"type": error["type"], "loc": error["loc"], "msg": error["msg"]}
+                  for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": errors})
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

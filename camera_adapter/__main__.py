@@ -73,6 +73,7 @@ def build_parser():
                         help="Uniform sampling density, e.g. 20/s or 120/min (max 60/s)")
     parser.add_argument("--motion", action="store_true", help="Experimental synthetic-marker movement analysis")
     parser.add_argument("--detail-density", type=_density, help="Motion detail frames, e.g. 15/s (default: 15/s)")
+    parser.add_argument("--zones", type=Path, help="UTF-8 JSON file with named camera zones (requires --motion)")
     parser.add_argument("--count", type=_bounded_int(1, 1000000),
                         help="Stop after this many frames, or check windows with --motion")
     parser.add_argument("--queue", help="Path to the local durable capture queue")
@@ -105,6 +106,8 @@ def main(argv=None):
         parser.error("--motion requires --interval or --density for the check cadence")
     if args.detail_density is not None and not args.motion:
         parser.error("--detail-density requires --motion")
+    if args.zones is not None and not args.motion:
+        parser.error("--zones requires --motion")
     detail_period = args.detail_density if args.detail_density is not None else 1 / 15
     if args.motion and (detail_period * 2 > period + 1e-12):
         parser.error("--motion needs a detail density at least twice the check density")
@@ -118,6 +121,13 @@ def main(argv=None):
         parser.error("--queue-status cannot be combined with collection or --drain")
     if args.queue and period is None and not args.drain and not args.queue_status:
         parser.error("--queue requires a sampling cadence, --drain, or --queue-status")
+    zones = ()
+    if args.zones is not None:
+        from .zones import load_zones
+        try:
+            zones = load_zones(args.zones.expanduser())
+        except (RuntimeError, ValueError) as exc:
+            parser.error(str(exc))
     observation = {
         "object_name": args.object_name or "simulated object",
         "location_hint": args.location,
@@ -149,7 +159,7 @@ def main(argv=None):
                 result = drain(outbox, base_url, attempts=args.attempts, timeout=args.timeout, retry_delay=args.retry_delay)
             elif args.motion:
                 result = run_motion(outbox, base_url, observation, interval=period, detail_interval=detail_period,
-                                    count=args.count, object_alias=args.object_name,
+                                    count=args.count, object_alias=args.object_name, zones=zones,
                                     attempts=args.attempts, timeout=args.timeout, retry_delay=args.retry_delay)
             else:
                 result = run_scheduled(outbox, base_url, observation, interval=period, count=args.count,

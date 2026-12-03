@@ -41,10 +41,20 @@ def confidence_phrase(conf):
     return "was maybe last seen"
 
 
+def record_location(record):
+    scene = record.get("location_hint", "?")
+    movement = record.get("movement")
+    if not movement:
+        return scene
+    end = movement["end"]
+    destination = end.get("zone") or f"camera view (x={end['x']:.3f}, y={end['y']:.3f})"
+    return f"{destination} in {scene}" if scene else destination
+
+
 def fmt_record(r):
     """Format a single record as one line."""
     obj  = r.get("object_name", "?")
-    loc  = r.get("location_hint", "?")
+    loc  = record_location(r)
     ts   = r.get("timestamp", "?")
     c    = r.get("confidence", "?")
     notes = r.get("notes", "")
@@ -118,7 +128,7 @@ def cmd_find(args):
     latest = matches[0]
     conf   = latest["confidence"]
 
-    print(f"  {latest['object_name']} {confidence_phrase(conf)} @ {latest['location_hint']}.")
+    print(f"  {latest['object_name']} {confidence_phrase(conf)} @ {record_location(latest)}.")
     print(f"  (recorded {latest['timestamp']}, confidence: {conf})")
     if latest.get("notes"):
         print(f"  notes: {latest['notes']}")

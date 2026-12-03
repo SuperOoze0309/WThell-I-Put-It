@@ -25,6 +25,7 @@ from contextlib import closing
 from camera_adapter.motion import MotionSampler
 from camera_adapter.outbox import CaptureOutbox
 from camera_adapter.sources import MovingSimulation
+from camera_adapter.zones import load_zones
 import camera_adapter.runner as runner
 
 # A deterministic clock avoids CI scheduling jitter masking a known trajectory;
@@ -64,7 +65,7 @@ mode = sys.argv[3]
 result = runner.run_motion(queue, sys.argv[2], {'object_name':'simulated object','location_hint':'test scene'},
                            interval=.4, detail_interval=.1, count=2 if mode == 'offline' else 1,
                            attempts=1, timeout=2, retry_delay=0, source=Source(mode, sys.argv[1]),
-                           sampler=FixedTimeSampler(check_interval=.4))
+                           sampler=FixedTimeSampler(check_interval=.4), zones=load_zones(sys.argv[4]))
 print(json.dumps(result))
 """
 
@@ -77,7 +78,12 @@ class CameraMotionIntegrationTests(unittest.TestCase):
     queued_rows = queue_fixture.CameraQueueEndToEndTests.queued_rows
 
     def producer(self, url, mode):
-        return subprocess.run([sys.executable, "-c", PRODUCER, str(self.queue_path), url, mode],
+        zones = self.root / "zones.json"
+        zones.write_text(json.dumps({"zones": [
+            {"name": "书桌", "bounds": [0, 0, .4, 1]},
+            {"name": "置物架", "bounds": [.65, 0, 1, 1]},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        return subprocess.run([sys.executable, "-c", PRODUCER, str(self.queue_path), url, mode, str(zones)],
                               cwd=ROOT,
                               env=self.env, capture_output=True, text=True, encoding="utf-8", timeout=15)
 
@@ -96,9 +102,14 @@ class CameraMotionIntegrationTests(unittest.TestCase):
             metadata = json.loads(raw_metadata)
             self.assertEqual(metadata["object_name"], "simulated red marker")
             self.assertEqual(metadata["location_hint"], "test scene")
-            self.assertIn("left/middle (x=0.111, y=0.400)", metadata["notes"])
-            self.assertIn("right/middle (x=0.825, y=0.400)", metadata["notes"])
-            self.assertIn("5 sampled frames analyzed", metadata["notes"])
+            movement = metadata["movement"]
+            self.assertEqual(movement["start"]["zone"], "书桌")
+            self.assertEqual(movement["end"]["zone"], "置物架")
+            self.assertAlmostEqual(movement["start"]["x"], 7 / 63)
+            self.assertAlmostEqual(movement["start"]["y"], 14 / 35)
+            self.assertAlmostEqual(movement["end"]["x"], 52 / 63)
+            self.assertAlmostEqual(movement["end"]["y"], 14 / 35)
+            self.assertEqual(movement["analyzed_frames"], 5)
             self.assertEqual(metadata["observed_at"], observed_at)
             with Image.open(io.BytesIO(image)) as evidence:
                 self.assertEqual(evidence.convert("RGB").tobytes(), MovingSimulation(positions=[(50, 12)]).read().rgb)
@@ -118,6 +129,9 @@ class CameraMotionIntegrationTests(unittest.TestCase):
                 stored = conn.execute("SELECT k.key, o.observed_at, o.image_path FROM idempotency_keys k JOIN observations o ON o.id=k.observation_id").fetchone()
             self.assertEqual(stored[0], key)
             self.assertEqual(datetime.fromisoformat(stored[1]), datetime.fromisoformat(observed_at))
+            result = self.client.get("/api/observations/search", params={"q": "simulated red marker"})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()[0]["movement"], movement)
             with Image.open(self.image_dir / stored[2]) as saved:
                 self.assertEqual(saved.convert("RGB").tobytes(), MovingSimulation(positions=[(50, 12)]).read().rgb)
 
@@ -141,8 +155,22 @@ class CameraMotionIntegrationTests(unittest.TestCase):
             obs = json.loads(result.stdout)
             self.assertEqual(obs["object_name"], "simulated object")
             self.assertTrue(obs["image_path"])
+            self.assertIsNone(obs["movement"])
             self.assertEqual(database.get_stats()["total"], 1)
             self.assertEqual(len(list(self.image_dir.iterdir())), 1)
+
+    def test_invalid_overlapping_zones_fail_before_queue_creation(self):
+        zones = self.root / "overlapping.json"
+        zones.write_text(json.dumps({"zones": [
+            {"name": "A", "bounds": [0, 0, .7, 1]},
+            {"name": "B", "bounds": [.6, 0, 1, 1]},
+        ]}), encoding="utf-8")
+        result = self.cli("--motion", "--interval", "1", "--count", "1", "--zones", str(zones),
+                          "--queue", str(self.queue_path), "--url", "http://127.0.0.1:1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("overlap", result.stderr.lower())
+        self.assertFalse(self.queue_path.exists())
+        self.assertEqual(database.get_stats()["total"], 0)
 
 
 if __name__ == "__main__":

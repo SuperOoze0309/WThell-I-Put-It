@@ -188,6 +188,8 @@ curl http://127.0.0.1:8000/api/observations/with-snapshot \
 
 Send `observed_at` as an ISO 8601 calendar date and time with an offset. The API stores it in UTC and accepts up to six fractional digits for seconds. Pass `null` to clear it on an update. The timeline uses the save time for sorting. Use `POST /api/observations` for a text-only record and `PUT /api/observations/{id}/snapshot` to attach or replace a photo on an existing record.
 
+Both creation endpoints can also record a `movement` with `start`, `end` and `analyzed_frames`. Each endpoint position contains normalized image coordinates `x` and `y`, plus an optional `zone` name. Legacy records and observations without a movement return `movement: null`.
+
 Both creation endpoints accept `Idempotency-Key`. Generate a random UUID for each new observation and keep it for retries of the same metadata and image bytes. The same key and request return the existing record, even after the service restarts. A key reused with different content returns HTTP 409. Retrying a request for a deleted record returns HTTP 410. The web form keeps the key for retries with the same fields and selected file while the form stays open. After a reload or a change to the form, check the records list for any previous submission before saving again.
 
 ### Simulated camera adapter / 模拟摄像头适配器
@@ -213,14 +215,16 @@ Use `--density 20/s` or `--density 120/min` to set a rate instead. The adapter a
 #### Motion analysis demo / 变化检测与逐帧回看
 
 ```bash
-python -m camera_adapter --motion --density 1/s --detail-density 15/s --count 4 --location "test desk"
+python -m camera_adapter --motion --density 1/s --detail-density 15/s --count 4 --location "test room" --zones examples/camera_zones.json
 ```
 
-This checks the simulated scene once per second and samples up to 15 small frames per second into a bounded memory buffer. If successive checks differ, the adapter reviews the intermediate frames to identify the red test marker and locate its start and end in the image. Open the resulting observation in the web app to see the camera-view positions, number of frames analyzed and final photo. `--count` limits the number of comparison windows after the initial frame.
+This checks the simulated scene once per second and samples up to 15 small frames per second into a bounded memory buffer. If successive checks differ, the adapter reviews the intermediate frames to identify the red test marker and locate its start and end in the image. The example maps its start to 书桌 (desk) and its destination to 置物架 (shelf). Search for `simulated red marker` in the web app and open its observation to see both locations, the number of frames analyzed and the final photo. `--count` limits the number of comparison windows after the initial frame.
 
-The detail rate must be at least twice the check rate, and the two rates must fit the 256-frame buffer for one window. A comparison can miss a move that leaves the same image at both ends. Missing frames or an ambiguous marker make a changed window indeterminate, so it produces no observation. The positions refer to the image. Room positions require a mapped scene.
+The detail rate must be at least twice the check rate, and the two rates must fit the 256-frame buffer for one window. A comparison can miss a move that leaves the same image at both ends. Missing frames or an ambiguous marker make a changed window indeterminate, so it produces no observation.
 
-平时按低密度均匀检查画面，发现变化后再逐帧回看两次检查之间的画面。模拟记录的详情会显示红色标记在画面内的起点、终点和终点照片。
+The optional `--zones` file assigns names to rectangles in a fixed camera view. Use the [sample file](examples/camera_zones.json) as a template. Each `bounds` array is `[left, top, right, bottom]` in normalized coordinates. The top-left corner is `(0, 0)` and the bottom-right is `(1, 1)`. Rectangles can touch but their interiors cannot overlap. At a shared edge, the rectangle starting at that edge owns the point. Outside the configured zones, the web app shows a relative position in the camera view. `--location` gives the overall scene name.
+
+平时按低密度均匀检查画面，发现变化后再逐帧回看。使用示例配置，网页会显示红色标记「从书桌到置物架」，详情还有分析帧数和终点照片。区域名由固定机位配置提供。
 
 #### Offline queue / 离线队列
 

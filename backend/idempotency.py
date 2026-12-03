@@ -29,6 +29,10 @@ def fingerprint(kind: str, data: dict, image: bytes | None = None, content_type:
         if isinstance(value, list):
             return [normalize(item) for item in value]
         return value
+    # Adding an optional field must not invalidate keys persisted by previous
+    # versions for in-flight requests that did not include movement metadata.
+    if data.get("movement") is None:
+        data = {key: value for key, value in data.items() if key != "movement"}
     canonical = {
         "kind": kind,
         "observation": normalize(data),

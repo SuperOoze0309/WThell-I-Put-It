@@ -245,16 +245,9 @@ def drain(outbox, base_url, *, attempts=4, timeout=10, retry_delay=0.5):
     return {**worker.stats, "queue": outbox.counts(), "interrupted": interrupted}
 
 
-def _frame_region(position):
-    x, y = position
-    horizontal = "left" if x < 1 / 3 else "center" if x < 2 / 3 else "right"
-    vertical = "upper" if y < 1 / 3 else "middle" if y < 2 / 3 else "lower"
-    return f"{horizontal}/{vertical} (x={x:.3f}, y={y:.3f})"
-
-
 def run_motion(outbox, base_url, observation, *, interval, detail_interval=1 / 15,
                count=None, object_alias=None, attempts=4, timeout=10, retry_delay=0.5,
-               source=None, sampler=None):
+               source=None, sampler=None, zones=()):
     """Analyze sampled simulated-marker changes; store only confirmed events.
 
     `count` counts completed check windows after the initial baseline. Detail
@@ -262,6 +255,7 @@ def run_motion(outbox, base_url, observation, *, interval, detail_interval=1 / 1
     """
     from .motion import MotionSampler
     from .sources import MovingSimulation
+    from .zones import describe_point
 
     if (not math.isfinite(interval) or not math.isfinite(detail_interval)
             or not MIN_PERIOD <= interval <= MAX_PERIOD or not MIN_PERIOD <= detail_interval <= MAX_PERIOD
@@ -311,9 +305,12 @@ def run_motion(outbox, base_url, observation, *, interval, detail_interval=1 / 1
             entry = {
                 **observation,
                 "object_name": object_alias or result.label or "simulated red marker",
-                "notes": (f"Simulated red marker movement within the camera view: {_frame_region(result.start)} "
-                          f"to {_frame_region(result.end)}. {result.analyzed_frames} sampled frames analyzed. "
-                          "Synthetic test only. Not real-object recognition."),
+                "notes": "Simulated red marker detected in the camera view.",
+                "movement": {
+                    "start": describe_point(result.start, zones),
+                    "end": describe_point(result.end, zones),
+                    "analyzed_frames": result.analyzed_frames,
+                },
                 "observed_at": held.observed_at,
             }
             queued, waited = _enqueue_held(outbox, worker, held, entry, label="movement evidence")

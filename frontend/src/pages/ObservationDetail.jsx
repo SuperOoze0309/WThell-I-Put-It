@@ -5,6 +5,7 @@ import SnapshotPicker from "../components/SnapshotPicker";
 import RecognitionPanel from "../components/RecognitionPanel";
 import ObservedTimeInput, { timeOptions } from "../components/ObservedTimeInput";
 import { displayObservedTime, observedTimeForInput, observedTimeToUtc } from "../observedTime";
+import { movementSummary } from "../movement";
 
 function confClass(confidence) {
   if (confidence >= 0.8) return "conf-high";
@@ -120,6 +121,7 @@ export default function ObservationDetail() {
     obs.bbox.w != null &&
     obs.bbox.h != null;
   const previewFailed = failedPreview === obs.image_path;
+  const movement = movementSummary(obs.movement);
 
   return (
     <div>
@@ -176,6 +178,15 @@ export default function ObservationDetail() {
           <div className="card-location" style={{ fontSize: "1.1rem", marginTop: "0.75rem" }}>
             <strong>Location:</strong> {obs.location_hint}
           </div>
+
+          {movement && <section className="movement-detail" aria-labelledby="movement-heading">
+            <h3 id="movement-heading">Movement</h3>
+            <dl>
+              <div><dt>From</dt><dd>{movement.from}</dd></div>
+              <div><dt>To</dt><dd>{movement.to}</dd></div>
+              {movement.samples !== null && <div><dt>Analyzed frames</dt><dd>{movement.samples}</dd></div>}
+            </dl>
+          </section>}
 
           {obs.notes && (
             <div className="card-note" style={{ marginTop: "0.5rem" }}>
