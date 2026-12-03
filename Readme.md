@@ -208,7 +208,23 @@ For scheduled capture, run this from the project root. It takes three simulated 
 python -m camera_adapter --interval 5 --count 3
 ```
 
-Each scheduled frame is saved to a local SQLite queue before upload. If the backend is offline, the queue retains the image, timestamp and request ID. The running adapter retries in the background and removes a frame from the queue after the backend confirms the record. If you stop the adapter, use the same queue and backend URL to resume delivery without capturing new frames.
+Use `--density 20/s` or `--density 120/min` to set a rate instead. The adapter aims for evenly spaced capture times and skips missed slots when the machine or queue falls behind.
+
+#### Motion analysis demo / 变化检测与逐帧回看
+
+```bash
+python -m camera_adapter --motion --density 1/s --detail-density 15/s --count 4 --location "test desk"
+```
+
+This checks the simulated scene once per second and samples up to 15 small frames per second into a bounded memory buffer. If successive checks differ, the adapter reviews the intermediate frames to identify the red test marker and locate its start and end in the image. Open the resulting observation in the web app to see the camera-view positions, number of frames analyzed and final photo. `--count` limits the number of comparison windows after the initial frame.
+
+The detail rate must be at least twice the check rate, and the two rates must fit the 256-frame buffer for one window. A comparison can miss a move that leaves the same image at both ends. Missing frames or an ambiguous marker make a changed window indeterminate, so it produces no observation. The positions refer to the image. Room positions require a mapped scene.
+
+平时按低密度均匀检查画面，发现变化后再逐帧回看两次检查之间的画面。模拟记录的详情会显示红色标记在画面内的起点、终点和终点照片。
+
+#### Offline queue / 离线队列
+
+Each scheduled frame or confirmed movement is saved to a local SQLite queue before upload. If the backend is offline, the queue retains the image, timestamp and request ID. The running adapter retries in the background and removes a queue entry after the backend confirms the record. If you stop the adapter, use the same queue and backend URL to resume delivery without capturing new frames.
 
 ```bash
 python -m camera_adapter --queue-status

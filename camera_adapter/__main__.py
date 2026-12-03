@@ -1,4 +1,4 @@
-"""Send one synthetic capture to a running local Where backend."""
+"""Capture and analyze synthetic frames for a local Where backend."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .client import UploadError, save_capture
 from .sources import SimulatedSource
+from .timing import MIN_PERIOD, MAX_PERIOD, parse_density
 
 
 def _bounded_int(low, high):
@@ -45,12 +46,19 @@ def _text(limit):
     return parse
 
 
+def _density(value):
+    try:
+        return parse_density(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Send one synthetic test capture to a local Where backend; no physical camera is accessed."
+        description="Generate synthetic frames, analyze simulated motion, or drain the local capture queue."
     )
     parser.add_argument("--url", default="http://127.0.0.1:8000", help="Local Where backend URL")
-    parser.add_argument("--object-name", type=_text(200), default="simulated object")
+    parser.add_argument("--object-name", type=_text(200), help="Optional label or alias for the simulated object")
     parser.add_argument("--location", type=_text(1000), default="simulation")
     parser.add_argument("--camera-id", type=_text(200), default="simulated-camera")
     parser.add_argument("--attempts", type=_bounded_int(1, 8), default=4)
@@ -58,10 +66,15 @@ def build_parser():
                         help="Connection and socket timeout in seconds (greater than 0, at most 120)")
     parser.add_argument("--retry-delay", type=_bounded_float(0, 8), default=0.5,
                         help="Initial retry delay in seconds (0 to 8; queued mode uses at least 0.25)")
-    parser.add_argument("--interval", type=_bounded_float(0.1, 86400),
-                        help="Collect synthetic frames periodically, in seconds")
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--interval", type=_bounded_float(MIN_PERIOD, MAX_PERIOD),
+                        help="Uniform interval in seconds (1/60 to 86400)")
+    timing.add_argument("--density", type=_density,
+                        help="Uniform sampling density, e.g. 20/s or 120/min (max 60/s)")
+    parser.add_argument("--motion", action="store_true", help="Experimental synthetic-marker movement analysis")
+    parser.add_argument("--detail-density", type=_density, help="Motion detail frames, e.g. 15/s (default: 15/s)")
     parser.add_argument("--count", type=_bounded_int(1, 1000000),
-                        help="Stop collecting after this many frames (requires --interval)")
+                        help="Stop after this many frames, or check windows with --motion")
     parser.add_argument("--queue", help="Path to the local durable capture queue")
     parser.add_argument("--queue-max-items", type=_bounded_int(1, 100000))
     parser.add_argument("--queue-max-bytes", type=_bounded_int(1, 1024 * 1024 * 1024))
@@ -85,28 +98,38 @@ def default_queue_path():
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.count is not None and args.interval is None:
-        parser.error("--count requires --interval")
-    if args.drain and (args.interval is not None or args.count is not None):
-        parser.error("--drain cannot be combined with --interval or --count")
+    period = args.interval if args.interval is not None else args.density
+    if args.count is not None and period is None:
+        parser.error("--count requires --interval or --density")
+    if args.motion and period is None:
+        parser.error("--motion requires --interval or --density for the check cadence")
+    if args.detail_density is not None and not args.motion:
+        parser.error("--detail-density requires --motion")
+    detail_period = args.detail_density if args.detail_density is not None else 1 / 15
+    if args.motion and (detail_period * 2 > period + 1e-12):
+        parser.error("--motion needs a detail density at least twice the check density")
+    if args.motion and math.ceil(period / detail_period) + 2 > 256:
+        parser.error("Motion window exceeds the 256-frame buffer. Shorten the interval or lower the detail density")
+    if args.drain and (period is not None or args.count is not None or args.motion):
+        parser.error("--drain cannot be combined with collection")
     if args.retry_failed and not args.drain:
         parser.error("--retry-failed requires --drain")
-    if args.queue_status and (args.interval is not None or args.drain or args.retry_failed):
+    if args.queue_status and (period is not None or args.drain or args.retry_failed or args.motion):
         parser.error("--queue-status cannot be combined with collection or --drain")
-    if args.queue and args.interval is None and not args.drain and not args.queue_status:
-        parser.error("--queue requires --interval, --drain, or --queue-status")
+    if args.queue and period is None and not args.drain and not args.queue_status:
+        parser.error("--queue requires a sampling cadence, --drain, or --queue-status")
     observation = {
-        "object_name": args.object_name,
+        "object_name": args.object_name or "simulated object",
         "location_hint": args.location,
         "camera_id": args.camera_id,
         "confidence": 0.5,
         "notes": "Simulated capture; no physical camera was used.",
     }
 
-    if args.interval is not None or args.drain or args.queue_status:
+    if period is not None or args.drain or args.queue_status:
         from .client import canonical_base_url
         from .outbox import CaptureOutbox, OutboxError
-        from .runner import drain, run_scheduled
+        from .runner import drain, run_motion, run_scheduled
         try:
             queue_path = Path(args.queue).expanduser() if args.queue else default_queue_path()
             # Reporting an absent queue must not create files or contact a server.
@@ -124,8 +147,12 @@ def main(argv=None):
                 print(f"Requeued {count} failed capture(s).", file=sys.stderr)
             if args.drain:
                 result = drain(outbox, base_url, attempts=args.attempts, timeout=args.timeout, retry_delay=args.retry_delay)
+            elif args.motion:
+                result = run_motion(outbox, base_url, observation, interval=period, detail_interval=detail_period,
+                                    count=args.count, object_alias=args.object_name,
+                                    attempts=args.attempts, timeout=args.timeout, retry_delay=args.retry_delay)
             else:
-                result = run_scheduled(outbox, base_url, observation, interval=args.interval, count=args.count,
+                result = run_scheduled(outbox, base_url, observation, interval=period, count=args.count,
                                        attempts=args.attempts, timeout=args.timeout, retry_delay=args.retry_delay)
             print(json.dumps(result))
             if result["interrupted"]:
